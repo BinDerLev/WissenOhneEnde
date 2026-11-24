@@ -7,13 +7,13 @@
     <meta content="Mathe und Deutsch für Klasse 1 bis 6 sowie Englisch ab Klasse 3 – mit Übungen nach NRW-Lehrplan."
           name="description">
     <title>LernLabor – Mathe, Deutsch und Englisch üben</title>
-    <link href="style.css?v=20261118-lesson-cleanup" rel="stylesheet">
+    <link href="style.css?v=20261124-nochmal" rel="stylesheet">
     <script defer src="english.js?v=20261114-reviewed6"></script>
     <script defer src="english-speech.js?v=20261114-reviewed6"></script>
     <script defer src="english-images.js?v=20261118-bagfix1"></script>
     <script defer src="english-audio-manifest.js?v=20261114-emma7"></script>
     <script defer src="english-audio.js?v=20261118-audio-report2"></script>
-    <script defer src="script.js?v=20261119-math-word-problems"></script>
+    <script defer src="script.js?v=20261124-nochmal"></script>
 </head><body>
   <div class="app-shell">
      <a class="skip-link" href="#app">Zum Inhalt springen</a>
@@ -27,8 +27,20 @@
          <a class="parent-button" href="../Bedinnugsanleitung/bedienungsanleitung.html"><span class="parent-button-label">Bedienungsanleitung</span><span class="parent-button-short">Hilfe</span></a>
          <a class="parent-button games-button" href="../index.html"><span class="games-button-label">Zu den Spielen</span><span class="games-button-short">Spiele</span></a>
          <button class="parent-button" id="parent-button" type="button"><span class="parent-button-label">Elternansicht</span><span class="parent-button-short">Eltern</span></button>
+         <div id="learner-home">
+           <button class="parent-button learner-button" id="learner-button" type="button" aria-haspopup="dialog" aria-controls="learner-dialog" aria-label="Lernprofil öffnen"><span aria-hidden="true">👤</span> <span id="learner-name">Lernprofil</span></button>
+         </div>
        </div>
      </header>
+    <dialog class="learner-dialog" id="learner-dialog" aria-labelledby="learner-dialog-title">
+      <div class="learner-dialog-content">
+        <div class="learner-dialog-heading">
+          <h2 id="learner-dialog-title" tabindex="-1">Wer lernt gerade?</h2>
+          <button class="learner-close" type="button" data-learner-close aria-label="Dialog schließen">×</button>
+        </div>
+        <div id="learner-dialog-body"></div>
+      </div>
+    </dialog>
     <main id="app" class="main-content" tabindex="-1">
       <section id="dashboard" aria-labelledby="welcome-title">
         <div class="welcome-row">

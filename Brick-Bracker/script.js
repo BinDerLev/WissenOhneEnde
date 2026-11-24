@@ -27,6 +27,11 @@ let paused = false;
 let rightPressed = false;
 let leftPressed = false;
 let animationId = null;
+// Die Physik läuft immer mit 60 Schritten pro Sekunde, unabhängig von der Bildrate.
+const STEP_MS = 1000 / 60;
+const MAX_FRAME_MS = 100;
+let lastFrameTime = null;
+let accumulatedTime = 0;
 
 // Erstellt das Steinraster mittig im Spielfeld.
 function createBricks() {
@@ -153,6 +158,8 @@ function endGame(won) {
     paused = false;
     cancelAnimationFrame(animationId);
     animationId = null;
+    lastFrameTime = null;
+    accumulatedTime = 0;
     clearPressedKeys();
     pauseButton.disabled = true;
     showOverlay(
@@ -188,15 +195,38 @@ function resumeGame() {
     pauseButton.textContent = "Pause";
     running = true;
     canvas.focus();
-    update();
+    lastFrameTime = null;
+    accumulatedTime = 0;
+    animationId = requestAnimationFrame(update);
 }
 
 // Ein Frame der Spielschleife: bewegen, Kollisionen prüfen und zeichnen.
-function update() {
+function update(timestamp) {
     if (!running) {
         animationId = null;
         return;
     }
+
+    if (lastFrameTime === null) lastFrameTime = timestamp;
+    accumulatedTime += Math.min(timestamp - lastFrameTime, MAX_FRAME_MS);
+    lastFrameTime = timestamp;
+
+    while (accumulatedTime >= STEP_MS && running) {
+        advanceGame();
+        accumulatedTime -= STEP_MS;
+    }
+
+    if (!running) return;
+
+    drawBackground();
+    drawBricks();
+    drawPaddle();
+    drawBall();
+    animationId = requestAnimationFrame(update);
+}
+
+// Ein fester Physikschritt verhindert, dass hohe Bildraten das Spiel beschleunigen.
+function advanceGame() {
 
     if (rightPressed) paddle.x += paddle.speed;
     if (leftPressed) paddle.x -= paddle.speed;
@@ -243,11 +273,6 @@ function update() {
         return;
     }
 
-    drawBackground();
-    drawBricks();
-    drawPaddle();
-    drawBall();
-    animationId = requestAnimationFrame(update);
 }
 
 // Startet ein neues Spiel und setzt Punkte, Leben und Steine zurück.
@@ -256,6 +281,8 @@ function startGame() {
     clearPressedKeys();
     cancelAnimationFrame(animationId);
     animationId = null;
+    lastFrameTime = null;
+    accumulatedTime = 0;
     score = 0;
     lives = 3;
     scoreDisplay.textContent = score;
@@ -269,7 +296,7 @@ function startGame() {
     overlay.classList.add("hidden");
     running = true;
     canvas.focus();
-    update();
+    animationId = requestAnimationFrame(update);
 }
 
 // Tastatursteuerung: Pfeiltasten oder A/D bewegen, P/Esc pausieren/fortsetzen.

@@ -69,7 +69,7 @@ const curriculum = {
       { title: "Längen messen", skill: "units", icon: "↔", description: "Einfache Längen vergleichen und umrechnen.", explanation: "Merke dir: 100 Zentimeter sind ein Meter. Vergleiche Längen zuerst in derselben Einheit.", difficulty: "easy" }
     ],
     3: [
-      { title: "Einmaleins‑Training", skill: "multiply", icon: "×", description: "Schnelle Übungen zum Einmaleins vertiefen.", explanation: "Trainiere kleine Reihen (2er, 3er, 5er, 10er) mit kurzen Aufgaben und Wiederholungen.", difficulty: "easy" },
+      { title: "Einmaleins‑Training", skill: "multiply", multiplicationRows: [2, 3, 5, 10], icon: "×", description: "Schnelle Übungen zum Einmaleins vertiefen.", explanation: "Trainiere kleine Reihen (2er, 3er, 5er, 10er) mit kurzen Aufgaben und Wiederholungen.", difficulty: "easy" },
       { title: "Sachtextaufgaben", skill: "money", wordProblems: true, icon: "€", description: "Alltagsaufgaben lesen und passende Rechenwege finden.", explanation: "Lies die Aufgabe genau. Was ist gegeben, was wird gesucht? Entscheide dann, ob du plus, minus, mal oder geteilt rechnest.", difficulty: "easy" },
       { title: "Kopfrechnen bis 100", skill: "add", icon: "+", description: "Plus- und Minusaufgaben im Kopf lösen.", explanation: "Zerlege Zahlen in Zehner und Einer und rechne Schritt für Schritt.", difficulty: "easy" },
       { title: "Bruchteile kennenlernen", skill: "fractions", icon: "½", description: "Einfache Anteile von kleinen Mengen bestimmen.", explanation: "Teile eine Menge in gleich große Gruppen und zähle die gesuchten Teile.", difficulty: "easy" }
@@ -168,6 +168,7 @@ configureTopic(curriculum[4], 6, { title: "Geldbeträge subtrahieren", moneyCont
 configureTopic(curriculum[4], 7, { title: "Meter und Zentimeter umrechnen", description: "Ganze Meter in Zentimeter und zurück umwandeln.", explanation: "Ein Meter sind 100 Zentimeter. Von Metern zu Zentimetern multiplizierst du mit 100; zurück teilst du durch 100." });
 configureTopic(curriculum[2], 9, { title: "Längen umrechnen", description: "Zwischen ganzen Metern und Zentimetern umrechnen.", explanation: "Ein Meter sind 100 Zentimeter. Von Metern zu Zentimetern multiplizierst du mit 100; zurück teilst du durch 100." });
 configureTopic(curriculum[2], 7, { title: "Fehlende Zahlen", mode: "missing", description: "Die fehlende Zahl einer Plusaufgabe finden.", explanation: "Überlege, wie viel bis zum Ergebnis fehlt. Die Umkehraufgabe hilft." });
+configureTopic(curriculum[3], 2, { operation: "add" });
 configureTopic(curriculum[3], 3, { operation: "subtract" });
 configureTopic(curriculum[3], 4, { measure: "perimeter" });
 configureTopic(curriculum[3], 8, { maxNumber: 100 });
@@ -248,6 +249,232 @@ const homeLink = document.querySelector("#home-link");
 const parentButton = document.querySelector("#parent-button");
 const welcomeEyebrow = document.querySelector("#welcome-eyebrow");
 const welcomeTitle = document.querySelector("#welcome-title");
+const learnerButton = document.querySelector("#learner-button");
+const learnerName = document.querySelector("#learner-name");
+const learnerDialog = document.querySelector("#learner-dialog");
+const learnerDialogBody = document.querySelector("#learner-dialog-body");
+const learnerStorageKey = "lernlabor-learners-v1";
+const learnerDialogTitle = document.querySelector("#learner-dialog-title");
+const multiplicationFluencyMs = 6000;
+const multiplicationWindow = 6;
+const multiplicationRatings = {
+  difficult: { label: "Braucht Übung", weight: 6 },
+  slow: { label: "Richtig, braucht Zeit", weight: 4 },
+  practicing: { label: "Noch im Aufbau", weight: 2 },
+  secure: { label: "Sicher und zügig", weight: 0.3 },
+  new: { label: "Noch nicht geübt", weight: 3 }
+};
+const learnerData = loadLearners();
+
+function loadLearners() {
+  try {
+    const data = JSON.parse(localStorage.getItem(learnerStorageKey) || "null");
+    if (data && Array.isArray(data.learners) && data.learners.length) {
+      data.learners = data.learners.filter(item => item && typeof item.id === "string" && typeof item.name === "string" && item.stats && typeof item.stats === "object");
+      for (const profile of data.learners) {
+        if (profile.id === "learner-default" && profile.name === "Lerner 1") profile.name = "Mein Profil";
+        profile.stats = Object.fromEntries(Object.entries(profile.stats).filter(([key, stat]) =>
+          /^(?:[1-9]|10)×(?:[1-9]|10)$/.test(key) && Number.isSafeInteger(stat?.total) && stat.total > 0 &&
+          Number.isSafeInteger(stat.correct) && stat.correct >= 0 && stat.correct <= stat.total
+        ));
+        for (const stat of Object.values(profile.stats)) {
+          const recent = Array.isArray(stat.recent) ? stat.recent : [];
+          stat.recent = recent
+            .map(attempt => typeof attempt === "boolean" ? { correct: attempt, ms: null } : attempt)
+            .filter(attempt => typeof attempt?.correct === "boolean")
+            .slice(-multiplicationWindow)
+            .map(({ correct, ms }) => ({ correct, ms: Number.isFinite(ms) && ms >= 0 ? ms : null }));
+        }
+      }
+      if (data.learners.length) return data;
+    }
+  } catch (error) { console.warn("Die Lernprofile konnten nicht geladen werden.", error); }
+  return { activeId: "learner-default", learners: [{ id: "learner-default", name: "Mein Profil", stats: {} }] };
+}
+
+function activeLearner() { return learnerData.learners.find(item => item.id === learnerData.activeId) || learnerData.learners[0]; }
+function updateProfileButton() {
+  if (learnerName) learnerName.textContent = activeLearner().name;
+  learnerButton?.setAttribute("aria-label", `Lernprofil öffnen. Aktiv: ${activeLearner().name}`);
+}
+
+function saveLearners() {
+  try { localStorage.setItem(learnerStorageKey, JSON.stringify(learnerData)); }
+  catch (error) { reportStorageFailure("Die Lernprofile konnten nicht gespeichert werden."); }
+  updateProfileButton();
+  if (!parentReport.hidden) {
+    const report = parentReport.querySelector("#multiplication-report");
+    if (report) report.innerHTML = renderMultiplicationReport();
+  }
+}
+function multiplicationKey(a, b) { return `${Math.min(a, b)}×${Math.max(a, b)}`; }
+function multiplicationStats() { return activeLearner().stats; }
+function isEinmaleins(topic) {
+  return progress.subject === "math" && topic.skill === "multiply" && !topic.written && !topic.mode;
+}
+
+function multiplicationAssessment(stat) {
+  if (!stat) return { level: "new", correct: 0, attempts: 0, medianMs: null, timedCount: 0 };
+
+  const recent = stat.recent || [];
+  const attempts = recent.length || stat.total;
+  const correct = recent.length ? recent.filter(attempt => attempt.correct).length : stat.correct;
+  const times = recent
+    .filter(attempt => attempt.correct && Number.isFinite(attempt.ms))
+    .map(attempt => attempt.ms)
+    .sort((a, b) => a - b);
+  const middle = Math.floor(times.length / 2);
+  const medianMs = !times.length ? null : times.length % 2 ? times[middle] : (times[middle - 1] + times[middle]) / 2;
+
+  let level = "practicing";
+  if (correct / attempts < 0.7) {
+    level = "difficult";
+  } else if (correct / attempts >= 0.85 && times.length >= 3) {
+    level = medianMs <= multiplicationFluencyMs ? "secure" : "slow";
+  }
+  return { level, correct, attempts, medianMs, timedCount: times.length };
+}
+
+function selectMultiplicationQuestions(topic, count, excluded = new Set()) {
+  const stats = multiplicationStats();
+  const candidates = [];
+  const rows = topic.multiplicationRows;
+  const firstFactor = progress.grade === 2 ? 2 : 1;
+  for (let left = firstFactor; left <= 10; left += 1) {
+    for (let right = left; right <= 10; right += 1) {
+      const key = multiplicationKey(left, right);
+      const orientations = [[left, right], [right, left]].filter(([a]) => !rows || rows.includes(a));
+      if (excluded.has(key) || !orientations.length) continue;
+      const [a, b] = pickRandom(orientations);
+      const { level } = multiplicationAssessment(stats[key]);
+      const { weight } = multiplicationRatings[level];
+      candidates.push({
+        weight,
+        question: {
+          multiplicationKey: key,
+          text: `Wie viel ist ${a} × ${b}?`,
+          answer: a * b,
+          hint: `Du kannst ${a} Gruppen mit je ${b} zählen.`,
+          solution: `${a} × ${b} = ${a * b}`
+        }
+      });
+    }
+  }
+  const selected = [];
+  while (selected.length < count && candidates.length) {
+    let ticket = Math.random() * candidates.reduce((sum, item) => sum + item.weight, 0);
+    const index = candidates.findIndex(item => (ticket -= item.weight) < 0);
+    selected.push(candidates.splice(Math.max(0, index), 1)[0].question);
+  }
+  return selected;
+}
+
+function saveActiveProfile(id) {
+  learnerData.activeId = id;
+  saveLearners();
+  if (lessonView.hidden || !activeLesson || activeLesson.finished || !isEinmaleins(activeLesson.topic)) return;
+
+  // Keep answered questions with the original profile, including pending retries.
+  const { topic, questions, position, firstAttempts } = activeLesson;
+  const firstNew = position + (firstAttempts[position] === null ? 0 : 1);
+  if (firstNew === questions.length) return;
+  const excluded = new Set(activeLesson.previousRound);
+  for (const question of questions.slice(0, firstNew)) excluded.add(question.multiplicationKey);
+  const replacement = selectMultiplicationQuestions(topic, questions.length - firstNew, excluded);
+  questions.splice(firstNew, replacement.length, ...replacement);
+  if (firstNew === position) renderLesson();
+}
+function renderLearnerDialog(view = "list") {
+  learnerDialog.scrollTop = 0;
+  const profile = activeLearner();
+  learnerDialogTitle.textContent = {
+    list: "Wer lernt gerade?",
+    add: "Lernprofil hinzufügen",
+    rename: "Lernprofil umbenennen",
+    delete: "Lernprofil löschen?"
+  }[view];
+
+  if (view === "add" || view === "rename") {
+    const renaming = view === "rename";
+    learnerDialogBody.innerHTML = `
+      <form id="learner-name-form" class="learner-add-form" data-mode="${view}">
+        <label for="learner-new-name">Name</label>
+        <input id="learner-new-name" name="name" maxlength="32" required
+          value="${renaming ? escapeHtml(profile.name) : ""}" placeholder="Zum Beispiel: Mia"
+          aria-describedby="learner-name-error">
+        <p class="learner-dialog-error" id="learner-name-error" role="alert"></p>
+        <div class="learner-dialog-actions">
+          <button class="parent-button" type="button" data-learner-action="list">Abbrechen</button>
+          <button class="primary-button" type="submit">${renaming ? "Speichern" : "Hinzufügen"}</button>
+        </div>
+      </form>`;
+    learnerDialogBody.querySelector("input").focus();
+    return;
+  }
+
+  if (view === "delete") {
+    learnerDialogBody.innerHTML = `
+      <div class="learner-delete-confirm">
+        <p>Das Profil <strong>${escapeHtml(profile.name)}</strong> und seine Einmaleins-Statistik werden gelöscht.</p>
+        <div class="learner-dialog-actions">
+          <button class="parent-button" type="button" data-learner-action="list">Abbrechen</button>
+          <button class="learner-delete-button" type="button" data-learner-action="confirm-delete">Profil löschen</button>
+        </div>
+      </div>`;
+    learnerDialogBody.querySelector('[data-learner-action="list"]').focus();
+    return;
+  }
+
+  const stats = Object.entries(profile.stats);
+  const practiced = stats.reduce((sum, [, stat]) => sum + stat.total, 0);
+  const renderStats = (levels, empty) => {
+    const matches = stats.filter(([, stat]) => levels.includes(multiplicationAssessment(stat).level));
+    matches.sort(([first], [second]) => first.localeCompare(second, "de", { numeric: true }));
+    return matches.length ? `<ul>${matches.map(([key, stat]) => {
+      const { correct, attempts: total } = multiplicationAssessment(stat);
+      return `<li><strong>${escapeHtml(key.replace("×", " × "))}</strong><span>${correct} von ${total} richtig</span></li>`;
+    }).join("")}</ul>` : `<p class="learner-empty-stat">${empty}</p>`;
+  };
+  const switchingDuringPractice = !lessonView.hidden && activeLesson && !activeLesson.finished && isEinmaleins(activeLesson.topic);
+  learnerDialogBody.innerHTML = `
+    <ul class="learner-list">${learnerData.learners.map(item => {
+      const active = item.id === profile.id;
+      const name = escapeHtml(item.name);
+      const initial = escapeHtml(Array.from(item.name.trim())[0]?.toLocaleUpperCase("de-DE") || "?");
+      return `<li class="learner-list-item${active ? " is-active" : ""}">
+        <span class="learner-avatar" aria-hidden="true">${initial}</span>
+        <span class="learner-list-name">${name}${active ? "<small>Lernt gerade</small>" : ""}</span>
+        ${active ? '<span class="learner-current-check" aria-hidden="true">✓</span>' :
+          `<button class="parent-button learner-switch-button" type="button" data-learner-action="switch"
+            data-learner-id="${escapeHtml(item.id)}" aria-label="Zu ${name} wechseln">Wechseln</button>`}
+      </li>`;
+    }).join("")}</ul>
+    ${switchingDuringPractice ? '<p class="learner-dialog-note">Beim Wechsel passen sich die noch unbeantworteten Aufgaben an das gewählte Profil an.</p>' : ""}
+    <button class="learner-add-button" type="button" data-learner-action="add"><span aria-hidden="true">＋</span> Lernprofil hinzufügen</button>
+    <section class="learner-stats" aria-labelledby="learner-stats-title">
+      <div class="learner-stats-title-row">
+        <h3 id="learner-stats-title">Einmaleins-Statistik</h3>
+        <span>${practiced} ${practiced === 1 ? "Aufgabe" : "Aufgaben"} beantwortet</span>
+      </div>
+      ${practiced ? `<p class="learner-dialog-note">Die letzten Erstversuche zählen. Richtige Antworten gehen auch mit ihrer Lösungszeit ein. Tauschaufgaben zählen zusammen.</p>
+        <div class="learner-stat-columns">
+          <div><h4>Hier hilft mehr Übung</h4>${renderStats(["difficult", "slow"], "Keine offenen Stolperstellen.")}</div>
+          <div><h4>Sitzt schon sicher</h4>${renderStats(["secure"], "Hier stehen Aufgaben, die du wiederholt richtig und zügig löst.")}</div>
+        </div>` : '<p class="learner-empty-stat">Sobald du Einmaleins-Aufgaben beantwortest, siehst du hier deinen Übungsstand.</p>'}
+    </section>
+    <div class="learner-profile-actions">
+      <button class="parent-button" type="button" data-learner-action="rename">Profil umbenennen</button>
+      <button class="learner-remove-link" type="button" data-learner-action="delete">Profil löschen</button>
+    </div>`;
+  if (learnerDialog.open) learnerDialogTitle.focus({ preventScroll: true });
+}
+
+function showLearnerPanel() {
+  renderLearnerDialog();
+  learnerDialog.showModal();
+  updateMultiplicationTimer();
+  learnerDialogTitle.focus();
+}
 
 const storageStatus = document.querySelector("#storage-status") ||
   (typeof document.createElement === "function" ? document.createElement("div") : null);
@@ -418,7 +645,9 @@ function topicProgressKey(subject, grade, index, topic) {
 function renderDashboard() {
   stopEnglishAudio();
   dashboard.hidden = false;
+  document.querySelector("#learner-home")?.append(learnerButton);
   lessonView.hidden = true;
+  updateMultiplicationTimer();
   lessonView.className = "lesson-view";
   parentReport.hidden = true;
   gradeSelect.value = String(progress.grade);
@@ -474,10 +703,41 @@ function escapeHtml(value) {
   })[character]);
 }
 
+function renderMultiplicationReport() {
+  const profile = activeLearner();
+  const seconds = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
+  const tasks = [];
+  for (let a = 1; a <= 10; a += 1) {
+    for (let b = a; b <= 10; b += 1) {
+      tasks.push({ a, b, ...multiplicationAssessment(profile.stats[multiplicationKey(a, b)]) });
+    }
+  }
+  const rank = Object.keys(multiplicationRatings);
+  tasks.sort((a, b) => rank.indexOf(a.level) - rank.indexOf(b.level));
+  const rows = tasks.map(({ a, b, level, correct, attempts, medianMs, timedCount }) => `
+    <tr>
+      <td>${a} × ${b}</td>
+      <td><span class="multiplication-rating" data-rating="${level}">${multiplicationRatings[level].label}</span></td>
+      <td>${attempts ? `${correct} von ${attempts}` : "–"}</td>
+      <td>${medianMs === null ? "–" : `${seconds.format(medianMs / 1000)} s (${timedCount} gemessen)`}</td>
+    </tr>`).join("");
+  return `
+    <p class="learner-dialog-note">Lernprofil <strong>${escapeHtml(profile.name)}</strong></p>
+    <p class="learner-dialog-note">Die App bewertet bis zu sechs der jüngsten Erstversuche pro Malaufgabe. Für „Sicher und zügig“ zählen mindestens 85 % richtige Erstversuche und mindestens drei gemessene richtige Antworten. Deren Median darf höchstens ${multiplicationFluencyMs / 1000} Sekunden betragen. Ältere Antworten können ohne Zeit vorliegen. Tauschaufgaben sind zusammengefasst.</p>
+    <div class="report-table-wrap" tabindex="0" role="region" aria-label="Bewertungen der Einmaleins-Aufgaben">
+      <table class="report-table">
+        <thead><tr><th scope="col">Aufgabe</th><th scope="col">Bewertung</th><th scope="col">Erstversuche richtig</th><th scope="col">Lösungszeit bei richtigen Antworten</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
 function renderParentReport() {
+  document.querySelector("#learner-home")?.append(learnerButton);
   stopEnglishAudio();
   dashboard.hidden = true;
   lessonView.hidden = true;
+  updateMultiplicationTimer();
   parentReport.hidden = false;
 
   const sessions = [...progress.sessions].reverse();
@@ -543,6 +803,10 @@ function renderParentReport() {
       <article class="report-stat"><span>Trefferquote bei Erstversuchen</span><strong>${accuracy === null ? "–" : `${accuracy} %`}</strong></article>
     </div>
     <p class="report-note">Die Trefferquote zeigt Übungsergebnisse und ist kein vollständiger oder sicherer Nachweis des Wissensstands. Ergebnisse früher abgeschlossener Einheiten bleiben erhalten; ob Antworten beim ersten Versuch richtig waren, lässt sich für diese Einheiten nicht nachträglich feststellen. Ältere Einheiten ohne gespeicherte Einzelergebnisse erscheinen weiterhin nur in der Gesamtzahl.</p>
+    <details class="report-section multiplication-report">
+      <summary>Einmaleins pro Aufgabe</summary>
+      <div id="multiplication-report">${renderMultiplicationReport()}</div>
+    </details>
     <section class="report-section" aria-labelledby="topic-progress-title">
       <h2 id="topic-progress-title">Ergebnisse je Thema</h2>
       ${topicRows
@@ -2331,7 +2595,8 @@ function questionIdentity(question) {
   return question.text.normalize("NFC").trim().replace(/\s+/g, " ");
 }
 
-function makeUniqueQuestions(topic, count) {
+function makeUniqueQuestions(topic, count, previousRound = new Set()) {
+  if (isEinmaleins(topic)) return selectMultiplicationQuestions(topic, count, previousRound);
   const candidates = new Map();
   // Größere Auswahl sammeln, damit bekannte Aufgaben nicht aus Zufall früh zurückkehren.
   // Die Obergrenze verhindert Stillstand bei endlichen Pools oder konstanter Zufallsfolge.
@@ -2344,25 +2609,29 @@ function makeUniqueQuestions(topic, count) {
   // Unbekannte Aufgaben zuerst, danach die am längsten nicht gezeigten. Gleichstände mischen.
   const ranked = shuffled([...candidates.values()])
     .sort((left, right) => (recent.get(questionIdentity(left)) || 0) - (recent.get(questionIdentity(right)) || 0));
-  if (!ranked.some(question => question.mathContext)) return ranked.slice(0, count);
+  const fresh = ranked.filter(question => !previousRound.has(questionIdentity(question)));
+  const repeated = ranked.filter(question => previousRound.has(questionIdentity(question)));
+  if (!ranked.some(question => question.mathContext)) return [...fresh, ...repeated].slice(0, count);
 
-  // Bei gemischten Sachaufgaben erst die Rechenarten abdecken, danach
-  // verschiedene Situationen. Innerhalb jeder Auswahl gilt die Historie weiter.
+  // Erst neue Aufgaben wählen. Innerhalb jeder Gruppe Rechenarten und Situationen mischen.
   const operations = new Set();
   const contexts = new Set();
   const selected = new Set();
-  for (const question of ranked) {
-    if (!question.mathOperation || operations.has(question.mathOperation)) continue;
-    operations.add(question.mathOperation);
-    contexts.add(question.mathContext);
-    selected.add(question);
+  for (const group of [fresh, repeated]) {
+    for (const question of group) {
+      if (!question.mathOperation || operations.has(question.mathOperation)) continue;
+      operations.add(question.mathOperation);
+      contexts.add(question.mathContext);
+      selected.add(question);
+    }
+    for (const question of group) {
+      if (contexts.has(question.mathContext)) continue;
+      contexts.add(question.mathContext);
+      selected.add(question);
+    }
+    for (const question of group) selected.add(question);
+    if (selected.size >= count) break;
   }
-  for (const question of ranked) {
-    if (contexts.has(question.mathContext)) continue;
-    contexts.add(question.mathContext);
-    selected.add(question);
-  }
-  for (const question of ranked) selected.add(question);
   return [...selected].slice(0, count);
 }
 
@@ -2445,16 +2714,18 @@ function reportExerciseError(button) {
   });
 }
 
-function startLesson(topicIndex) {
+function startLesson(topicIndex, previousQuestions = []) {
   const topics = currentTopics();
   const topic = topics[topicIndex];
-  const questions = makeUniqueQuestions(topic, exercisesPerLesson);
-  rememberQuestions(questions);
+  const previousRound = new Set(previousQuestions.map(question => question.multiplicationKey || questionIdentity(question)));
+  const questions = makeUniqueQuestions(topic, exercisesPerLesson, previousRound);
+  if (!isEinmaleins(topic)) rememberQuestions(questions);
   activeLesson = {
     topic,
     topicIndex,
     questions,
-    started: !topic.explanation?.trim(),
+    previousRound,
+    started: previousQuestions.length > 0 || !topic.explanation?.trim(),
     position: 0,
     correct: 0,
     points: 0,
@@ -2482,7 +2753,9 @@ function renderLesson() {
       : escapeHtml(topic.explanation);
     lessonView.className = "lesson-view is-intro";
     lessonView.innerHTML = `
-      <button class="back-button" type="button" id="back-button"><span aria-hidden="true">←</span> Alle Themen</button>
+      <div class="lesson-profile-row" data-lesson-profile>
+        <button class="back-button" type="button" id="back-button"><span aria-hidden="true">←</span> Alle Themen</button>
+      </div>
       <section class="lesson-intro-card" aria-labelledby="lesson-intro-title">
         <p class="eyebrow">KLASSE ${progress.grade} · ${subjectName.toLocaleUpperCase("de-DE")} ÜBEN</p>
         <h1 id="lesson-intro-title" tabindex="-1">${progress.subject === "english" ? renderEnglishText(topic.title, topic.english?.title) : escapeHtml(topic.title)}</h1>
@@ -2494,6 +2767,7 @@ function renderLesson() {
         <button class="primary-button lesson-start-button" id="start-exercises-button" type="button">Zu den Übungen <span aria-hidden="true">→</span></button>
       </section>
     `;
+    lessonView.querySelector("[data-lesson-profile]")?.append(learnerButton);
     document.querySelector("#back-button").addEventListener("click", renderDashboard);
     document.querySelector("#start-exercises-button").addEventListener("click", () => {
       activeLesson.started = true;
@@ -2519,8 +2793,10 @@ function renderLesson() {
           }).join("")}
         </div>
       </div>
-      <div class="lesson-score" id="lesson-score" role="status" aria-atomic="true">
-        <span aria-hidden="true">★</span> <span id="lesson-score-value">${progress.points}</span><span class="sr-only"> Punkte insgesamt</span>
+      <div class="lesson-toolbar-actions" data-lesson-profile>
+        <div class="lesson-score" id="lesson-score" role="status" aria-atomic="true">
+          <span aria-hidden="true">★</span> <span id="lesson-score-value">${progress.points}</span><span class="sr-only"> Punkte insgesamt</span>
+        </div>
       </div>
     </div>
     <article class="exercise-card">
@@ -2585,6 +2861,7 @@ function renderLesson() {
     </div>
   `;
 
+  lessonView.querySelector("[data-lesson-profile]")?.append(learnerButton);
   // Show each illustration only once within the prompt.
   const shownImages = new Set();
   lessonView.querySelectorAll(".exercise-prompt .english-sentence-image").forEach(image => {
@@ -2619,6 +2896,9 @@ function renderLesson() {
     showLessonPanel(activeLesson.taskPanel === "answer" ? "prompt" : "answer");
   });
   document.querySelector("#report-button").addEventListener("click", event => reportExerciseError(event.currentTarget));
+  activeLesson.multiplicationTimer = question.multiplicationKey && activeLesson.firstAttempts[position] === null
+    ? { elapsed: 0, since: null }
+    : null;
   activeLesson.taskPanel = question.audioText || question.modelText ? "prompt" : "combined";
   showLessonPanel(activeLesson.taskPanel);
   if (progress.subject === "math" && position > 0) {
@@ -2632,6 +2912,7 @@ function showLessonPanel(panel) {
   const isTask = ["combined", "prompt", "answer"].includes(panel);
   if (isTask) activeLesson.taskPanel = panel;
   activeLesson.visiblePanel = panel;
+  updateMultiplicationTimer();
 
   lessonView.querySelectorAll("[data-lesson-panel]").forEach(element => {
     const name = element.dataset.lessonPanel;
@@ -2645,6 +2926,22 @@ function showLessonPanel(panel) {
   switchButton.textContent = panel === "answer" ? "← Aufgabe ansehen" : "Zur Antwort →";
   lessonView.querySelector("[data-lesson-panel]:not([hidden]) h2")?.focus({ preventScroll: true });
 }
+
+function updateMultiplicationTimer() {
+  const timer = activeLesson?.multiplicationTimer;
+  if (!timer) return;
+
+  const running = !document.hidden && !lessonView.hidden && !learnerDialog?.open &&
+    ["combined", "prompt", "answer"].includes(activeLesson.visiblePanel);
+  if (running && timer.since === null) {
+    timer.since = performance.now();
+  } else if (!running && timer.since !== null) {
+    timer.elapsed += performance.now() - timer.since;
+    timer.since = null;
+  }
+}
+
+document.addEventListener("visibilitychange", updateMultiplicationTimer);
 
 function fitLessonTask(preferredPanel = "prompt") {
   if (lessonView.hidden || activeLesson?.visiblePanel !== "combined") return;
@@ -2714,6 +3011,18 @@ function checkAnswer(event, submittedAnswer, choiceButton) {
   if (firstAttempt) {
     activeLesson.firstAttempts[activeLesson.position] = isCorrect;
     if (isCorrect) activeLesson.correct += 1;
+    if (question.multiplicationKey) {
+      const timer = activeLesson.multiplicationTimer;
+      const ms = timer ? Math.round(timer.elapsed + (timer.since === null ? 0 : performance.now() - timer.since)) : null;
+      activeLesson.multiplicationTimer = null;
+      const key = question.multiplicationKey;
+      const stats = multiplicationStats();
+      const stat = stats[key] ||= { correct: 0, total: 0 };
+      stat.total += 1;
+      if (isCorrect) stat.correct += 1;
+      stat.recent = [...(stat.recent || []), { correct: isCorrect, ms }].slice(-multiplicationWindow);
+      saveLearners();
+    }
   }
 
   const earnedPoints = isCorrect ? (firstAttempt ? 2 : 1) : 0;
@@ -2880,6 +3189,7 @@ function finishLesson() {
       ? "Richtig gut! Du bist auf einem guten Weg."
       : "Gut geübt! Mit jeder Runde wird es leichter.";
   lessonView.innerHTML = `
+    <div class="lesson-profile-row" data-lesson-profile></div>
     <div class="summary-card" tabindex="-1">
       <div class="completion-stage" data-grade="${progress.grade}" aria-hidden="true">
         <span class="completion-ring"></span><span class="completion-ring completion-ring-outer"></span>
@@ -2897,10 +3207,15 @@ function finishLesson() {
       <div class="summary-coin-reward">+1 Münze für die Spiele!</div>
       <div class="summary-score"><strong>+${activeLesson.points || 0} ${activeLesson.points === 1 ? "Punkt" : "Punkte"} gesammelt!</strong><span>${progress.points} ${progress.points === 1 ? "Punkt" : "Punkte"} insgesamt</span></div>
       <p>Alle ${questions.length} Aufgaben bei „${topic.title}“ geschafft.</p>
-      <button class="primary-button" id="finish-button" type="button">Zur Themenübersicht</button>
-      <a class="secondary-button summary-games-link" href="../index.html">Zu den Spielen →</a>
+      <div class="summary-actions">
+        <button class="primary-button" id="repeat-lesson-button" type="button">Nochmal üben</button>
+        <button class="secondary-button" id="finish-button" type="button">Zur Themenübersicht</button>
+        <a class="secondary-button summary-games-link" href="../index.html">Zu den Spielen →</a>
+      </div>
     </div>
   `;
+  lessonView.querySelector("[data-lesson-profile]")?.append(learnerButton);
+  document.querySelector("#repeat-lesson-button").addEventListener("click", () => startLesson(topicIndex, questions));
   document.querySelector("#finish-button").addEventListener("click", renderDashboard);
   completedCount.textContent = String(progress.completed);
   document.querySelector(".summary-card")?.focus({ preventScroll: true });
@@ -2930,6 +3245,65 @@ homeLink.addEventListener("click", (event) => {
 
 lessonView.addEventListener("click", handleEnglishSpeechClick);
 
+learnerButton?.addEventListener("click", showLearnerPanel);
+learnerDialog?.addEventListener("close", () => {
+  updateMultiplicationTimer();
+  learnerButton.focus({ preventScroll: true });
+});
+learnerDialog?.addEventListener("click", event => {
+  const button = event.target.closest("[data-learner-action], [data-learner-close]");
+  if (button?.hasAttribute("data-learner-close")) {
+    learnerDialog.close();
+    return;
+  }
+  if (!button) return;
+
+  const action = button.dataset.learnerAction;
+  if (action === "switch") {
+    saveActiveProfile(button.dataset.learnerId);
+    renderLearnerDialog();
+  } else if (action === "confirm-delete") {
+    learnerData.learners = learnerData.learners.filter(item => item.id !== activeLearner().id);
+    if (!learnerData.learners.length) {
+      learnerData.learners.push({ id: "learner-default", name: "Mein Profil", stats: {} });
+    }
+    saveActiveProfile(learnerData.learners[0].id);
+    renderLearnerDialog();
+  } else {
+    renderLearnerDialog(action);
+  }
+});
+learnerDialog?.addEventListener("submit", event => {
+  const form = event.target;
+  if (form.id !== "learner-name-form") return;
+  event.preventDefault();
+
+  const input = form.elements.name;
+  const name = input.value.trim();
+  const renaming = form.dataset.mode === "rename";
+  const profile = activeLearner();
+  const duplicate = learnerData.learners.some(item =>
+    (!renaming || item.id !== profile.id) && item.name.toLocaleLowerCase("de-DE") === name.toLocaleLowerCase("de-DE")
+  );
+
+  if (!name || duplicate) {
+    form.querySelector(".learner-dialog-error").textContent = name ? "Für diesen Namen gibt es schon ein Profil." : "Gib einen Namen ein.";
+    input.setAttribute("aria-invalid", "true");
+    input.focus();
+    return;
+  }
+
+  if (renaming) {
+    profile.name = name;
+    saveLearners();
+  } else {
+    const id = `learner-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    learnerData.learners.push({ id, name, stats: {} });
+    saveActiveProfile(id);
+  }
+  renderLearnerDialog();
+});
+updateProfileButton();
 renderDashboard();
 
 function getCoinBalance() {
