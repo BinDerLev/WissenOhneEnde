@@ -69,7 +69,7 @@ const curriculum = {
       { title: "Längen messen", skill: "units", icon: "↔", description: "Einfache Längen vergleichen und umrechnen.", explanation: "Merke dir: 100 Zentimeter sind ein Meter. Vergleiche Längen zuerst in derselben Einheit.", difficulty: "easy" }
     ],
     3: [
-      { title: "Einmaleins‑Training", skill: "multiply", multiplicationRows: [2, 3, 5, 10], icon: "×", description: "Schnelle Übungen zum Einmaleins vertiefen.", explanation: "Trainiere kleine Reihen (2er, 3er, 5er, 10er) mit kurzen Aufgaben und Wiederholungen.", difficulty: "easy" },
+      { title: "Einmaleins‑Training", skill: "multiply", icon: "×", description: "Übe alle Reihen im Mix.", explanation: "In jeder Runde kommen vertraute und knifflige Malaufgaben vor. Aufgaben, bei denen du Hilfe brauchst, tauchen später wieder auf.", difficulty: "easy" },
       { title: "Sachtextaufgaben", skill: "money", wordProblems: true, icon: "€", description: "Alltagsaufgaben lesen und passende Rechenwege finden.", explanation: "Lies die Aufgabe genau. Was ist gegeben, was wird gesucht? Entscheide dann, ob du plus, minus, mal oder geteilt rechnest.", difficulty: "easy" },
       { title: "Kopfrechnen bis 100", skill: "add", icon: "+", description: "Plus- und Minusaufgaben im Kopf lösen.", explanation: "Zerlege Zahlen in Zehner und Einer und rechne Schritt für Schritt.", difficulty: "easy" },
       { title: "Bruchteile kennenlernen", skill: "fractions", icon: "½", description: "Einfache Anteile von kleinen Mengen bestimmen.", explanation: "Teile eine Menge in gleich große Gruppen und zähle die gesuchten Teile.", difficulty: "easy" }
@@ -168,7 +168,7 @@ configureTopic(curriculum[4], 6, { title: "Geldbeträge subtrahieren", moneyCont
 configureTopic(curriculum[4], 7, { title: "Meter und Zentimeter umrechnen", description: "Ganze Meter in Zentimeter und zurück umwandeln.", explanation: "Ein Meter sind 100 Zentimeter. Von Metern zu Zentimetern multiplizierst du mit 100; zurück teilst du durch 100." });
 configureTopic(curriculum[2], 9, { title: "Längen umrechnen", description: "Zwischen ganzen Metern und Zentimetern umrechnen.", explanation: "Ein Meter sind 100 Zentimeter. Von Metern zu Zentimetern multiplizierst du mit 100; zurück teilst du durch 100." });
 configureTopic(curriculum[2], 7, { title: "Fehlende Zahlen", mode: "missing", description: "Die fehlende Zahl einer Plusaufgabe finden.", explanation: "Überlege, wie viel bis zum Ergebnis fehlt. Die Umkehraufgabe hilft." });
-configureTopic(curriculum[3], 2, { operation: "add" });
+configureTopic(curriculum[3], 1, { operation: "add" });
 configureTopic(curriculum[3], 3, { operation: "subtract" });
 configureTopic(curriculum[3], 4, { measure: "perimeter" });
 configureTopic(curriculum[3], 8, { maxNumber: 100 });
@@ -258,12 +258,18 @@ const learnerDialogTitle = document.querySelector("#learner-dialog-title");
 const multiplicationFluencyMs = 6000;
 const multiplicationWindow = 6;
 const multiplicationRatings = {
-  difficult: { label: "Braucht Übung", weight: 6 },
-  slow: { label: "Richtig, braucht Zeit", weight: 4 },
-  practicing: { label: "Noch im Aufbau", weight: 2 },
-  secure: { label: "Sicher und zügig", weight: 0.3 },
-  new: { label: "Noch nicht geübt", weight: 3 }
+  difficult: { label: "Braucht Übung" },
+  slow: { label: "Richtig, braucht Zeit" },
+  practicing: { label: "Noch im Aufbau" },
+  secure: { label: "Sicher und zügig" },
+  new: { label: "Noch nicht geübt" }
 };
+const multiplicationRoundMix = [
+  "warmup", "challenge", "practice", "explore", "review", "challenge", "explore", "practice",
+  "explore", "challenge", "review", "practice", "challenge", "explore", "basics", "review"
+];
+const multiplicationWeekMs = 7 * 24 * 60 * 60 * 1000;
+const multiplicationBestTimeFormat = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
 const learnerData = loadLearners();
 
 function loadLearners() {
@@ -283,7 +289,14 @@ function loadLearners() {
             .map(attempt => typeof attempt === "boolean" ? { correct: attempt, ms: null } : attempt)
             .filter(attempt => typeof attempt?.correct === "boolean")
             .slice(-multiplicationWindow)
-            .map(({ correct, ms }) => ({ correct, ms: Number.isFinite(ms) && ms >= 0 ? ms : null }));
+            .map(({ correct, ms, assisted }) => ({
+              correct, ms: Number.isFinite(ms) && ms >= 0 ? ms : null, assisted: assisted === true
+            }));
+          let bestMs = Number.isFinite(stat.bestMs) && stat.bestMs >= 0 ? stat.bestMs : Infinity;
+          for (const attempt of stat.recent) {
+            if (attempt.correct && !attempt.assisted && attempt.ms !== null) bestMs = Math.min(bestMs, attempt.ms);
+          }
+          stat.bestMs = Number.isFinite(bestMs) ? bestMs : null;
         }
       }
       if (data.learners.length) return data;
@@ -309,8 +322,15 @@ function saveLearners() {
 }
 function multiplicationKey(a, b) { return `${Math.min(a, b)}×${Math.max(a, b)}`; }
 function multiplicationStats() { return activeLearner().stats; }
+function formatMultiplicationBestTime(ms) {
+  return Number.isFinite(ms) ? `${multiplicationBestTimeFormat.format(ms / 1000)} s` : "–";
+}
 function isEinmaleins(topic) {
   return progress.subject === "math" && topic.skill === "multiply" && !topic.written && !topic.mode;
+}
+
+function exercisesForTopic(topic) {
+  return isEinmaleins(topic) ? exercisesPerLesson * 2 : exercisesPerLesson;
 }
 
 function multiplicationAssessment(stat) {
@@ -318,9 +338,9 @@ function multiplicationAssessment(stat) {
 
   const recent = stat.recent || [];
   const attempts = recent.length || stat.total;
-  const correct = recent.length ? recent.filter(attempt => attempt.correct).length : stat.correct;
+  const correct = recent.length ? recent.filter(attempt => attempt.correct && !attempt.assisted).length : stat.correct;
   const times = recent
-    .filter(attempt => attempt.correct && Number.isFinite(attempt.ms))
+    .filter(attempt => attempt.correct && !attempt.assisted && Number.isFinite(attempt.ms))
     .map(attempt => attempt.ms)
     .sort((a, b) => a - b);
   const middle = Math.floor(times.length / 2);
@@ -335,36 +355,97 @@ function multiplicationAssessment(stat) {
   return { level, correct, attempts, medianMs, timedCount: times.length };
 }
 
-function selectMultiplicationQuestions(topic, count, excluded = new Set()) {
+function multiplicationAttemptCount(stats) {
+  return Object.values(stats).reduce((sum, stat) => sum + stat.total, 0);
+}
+
+function multiplicationHint(a, b) {
+  if (a === 1 || b === 1) return "Beim Malnehmen mit 1 bleibt die andere Zahl gleich.";
+  if (a === 10 || b === 10) return "Zähle in Zehnerschritten. Wie viele Zehner brauchst du?";
+  if (a === 2 || b === 2) return `Verdopple die ${Math.max(a, b)}.`;
+  if (a === 5 || b === 5) return `Rechne 10 × ${a === 5 ? b : a} und halbiere das Ergebnis.`;
+  if (a === 9 || b === 9) {
+    const other = a === 9 ? b : a;
+    return `Rechne 10 × ${other} und ziehe einmal ${other} ab.`;
+  }
+  const larger = Math.max(a, b);
+  const smaller = Math.min(a, b);
+  if (larger > 5) return `Zerlege ${larger}: Rechne 5 × ${smaller} plus ${larger - 5} × ${smaller}.`;
+  return `Zähle ${a}-mal in ${b}er-Schritten.`;
+}
+
+function selectMultiplicationQuestions(count, previousRound = new Set(), prefix = []) {
   const stats = multiplicationStats();
+  const attemptCount = multiplicationAttemptCount(stats);
+  const now = Date.now();
   const candidates = [];
-  const rows = topic.multiplicationRows;
-  const firstFactor = progress.grade === 2 ? 2 : 1;
-  for (let left = firstFactor; left <= 10; left += 1) {
+  const used = new Set(prefix.map(question => question.multiplicationKey));
+  for (let left = 1; left <= 10; left += 1) {
     for (let right = left; right <= 10; right += 1) {
       const key = multiplicationKey(left, right);
-      const orientations = [[left, right], [right, left]].filter(([a]) => !rows || rows.includes(a));
-      if (excluded.has(key) || !orientations.length) continue;
-      const [a, b] = pickRandom(orientations);
-      const { level } = multiplicationAssessment(stats[key]);
-      const { weight } = multiplicationRatings[level];
+      if (used.has(key)) continue;
+      const [a, b] = pickRandom([[left, right], [right, left]]);
+      const stat = stats[key];
+      const { level } = multiplicationAssessment(stat);
+      const lastAttempt = stat?.recent?.at(-1);
+      const needsRetry = lastAttempt?.correct === false || lastAttempt?.assisted === true;
+      const lastSeen = Number.isSafeInteger(stat?.lastSeen) && stat.lastSeen <= attemptCount ? stat.lastSeen : null;
+      const gap = lastSeen === null ? Infinity : attemptCount - lastSeen;
+      // Start with short gaps after a mistake and much longer gaps for secure facts.
+      const interval = needsRetry || level === "difficult" ? 4 : level === "secure" ? 32 : 8;
+      const due = gap >= interval || (level === "secure" && now - stat.lastAnsweredAt >= multiplicationWeekMs);
+      const basic = left === 1 || right === 10;
+      const challenge = !basic && left >= 6;
+      const easy = left === 2 || left === 5 || right === 5 || right <= 4;
+      const warmup = !needsRetry && (level === "secure" || (easy && level !== "difficult"));
       candidates.push({
-        weight,
+        level, needsRetry, gap, due, basic, challenge, easy, warmup,
+        previous: previousRound.has(key),
         question: {
           multiplicationKey: key,
+          multiplicationWarmup: !basic && easy && warmup,
           text: `Wie viel ist ${a} × ${b}?`,
           answer: a * b,
-          hint: `Du kannst ${a} Gruppen mit je ${b} zählen.`,
+          hint: multiplicationHint(a, b),
           solution: `${a} × ${b} = ${a * b}`
         }
       });
     }
   }
+  const available = shuffled(candidates);
+  const explore = item => item.level === "new";
+  const practice = item => !["new", "secure"].includes(item.level) || item.needsRetry;
+  const review = item => item.level === "secure" && !item.needsRetry;
+  const warmup = item => item.warmup;
+  const preferred = {
+    warmup: [warmup, review, explore, practice],
+    practice: [practice, explore, review],
+    review: [review, explore, practice],
+    explore: [explore, practice, review],
+    challenge: [practice, explore, review],
+    basics: [explore, practice, review]
+  };
   const selected = [];
-  while (selected.length < count && candidates.length) {
-    let ticket = Math.random() * candidates.reduce((sum, item) => sum + item.weight, 0);
-    const index = candidates.findIndex(item => (ticket -= item.weight) < 0);
-    selected.push(candidates.splice(Math.max(0, index), 1)[0].question);
+  while (selected.length < count && available.length) {
+    const position = prefix.length + selected.length;
+    const role = multiplicationRoundMix[position % multiplicationRoundMix.length];
+    const sampleBasics = role === "basics" && available.some(item =>
+      item.basic && (item.level === "new" || item.needsRetry && item.gap + selected.length >= 4)
+    );
+    // Reserve slots for large factors even after those facts become familiar.
+    const rank = item => {
+      if (item.basic !== sampleBasics) return 200;
+      const difficulty = role === "challenge" && !item.challenge ? 110 : 0;
+      if (item.gap + selected.length < 4) return 100;
+      const category = preferred[role].findIndex(matches => matches(item));
+      if (sampleBasics && !explore(item) && !item.needsRetry) return 150;
+      if (item.level === "secure" && !item.due && !item.needsRetry) return difficulty + 50 + category;
+      const priority = (role === "practice" || role === "challenge") && item.needsRetry ? -4 : 0;
+      return difficulty + category * 10 + priority + (item.due ? 0 : 3) + (item.previous ? 2 : 0)
+        + (role === "warmup" && !item.easy ? 1 : 0);
+    };
+    available.sort((left, right) => rank(left) - rank(right) || right.gap - left.gap);
+    selected.push(available.shift().question);
   }
   return selected;
 }
@@ -375,13 +456,13 @@ function saveActiveProfile(id) {
   if (lessonView.hidden || !activeLesson || activeLesson.finished || !isEinmaleins(activeLesson.topic)) return;
 
   // Keep answered questions with the original profile, including pending retries.
-  const { topic, questions, position, firstAttempts } = activeLesson;
+  const { questions, position, firstAttempts } = activeLesson;
   const firstNew = position + (firstAttempts[position] === null ? 0 : 1);
   if (firstNew === questions.length) return;
-  const excluded = new Set(activeLesson.previousRound);
-  for (const question of questions.slice(0, firstNew)) excluded.add(question.multiplicationKey);
-  const replacement = selectMultiplicationQuestions(topic, questions.length - firstNew, excluded);
-  questions.splice(firstNew, replacement.length, ...replacement);
+  const replacement = selectMultiplicationQuestions(
+    questions.length - firstNew, activeLesson.previousRound, questions.slice(0, firstNew)
+  );
+  questions.splice(firstNew, questions.length - firstNew, ...replacement);
   if (firstNew === position) renderLesson();
 }
 function renderLearnerDialog(view = "list") {
@@ -674,7 +755,7 @@ function renderDashboard() {
     const key = topicProgressKey(progress.subject, progress.grade, index, topic);
     const done = progress.topics[key] || 0;
     const icon = icons[topic.skill]?.[0] || topic.icon;
-    const taskCount = exercisesPerLesson;
+    const taskCount = exercisesForTopic(topic);
     return `
       <button class="topic-card" type="button" data-topic="${index}" aria-label="${topic.title}, ${taskCount} Aufgaben">
         <span class="topic-topline">
@@ -709,24 +790,26 @@ function renderMultiplicationReport() {
   const tasks = [];
   for (let a = 1; a <= 10; a += 1) {
     for (let b = a; b <= 10; b += 1) {
-      tasks.push({ a, b, ...multiplicationAssessment(profile.stats[multiplicationKey(a, b)]) });
+      const stat = profile.stats[multiplicationKey(a, b)];
+      tasks.push({ a, b, bestMs: stat?.bestMs, ...multiplicationAssessment(stat) });
     }
   }
   const rank = Object.keys(multiplicationRatings);
   tasks.sort((a, b) => rank.indexOf(a.level) - rank.indexOf(b.level));
-  const rows = tasks.map(({ a, b, level, correct, attempts, medianMs, timedCount }) => `
+  const rows = tasks.map(({ a, b, level, correct, attempts, medianMs, timedCount, bestMs }) => `
     <tr>
       <td>${a} × ${b}</td>
       <td><span class="multiplication-rating" data-rating="${level}">${multiplicationRatings[level].label}</span></td>
       <td>${attempts ? `${correct} von ${attempts}` : "–"}</td>
       <td>${medianMs === null ? "–" : `${seconds.format(medianMs / 1000)} s (${timedCount} gemessen)`}</td>
+      <td>${formatMultiplicationBestTime(bestMs)}</td>
     </tr>`).join("");
   return `
     <p class="learner-dialog-note">Lernprofil <strong>${escapeHtml(profile.name)}</strong></p>
-    <p class="learner-dialog-note">Die App bewertet bis zu sechs der jüngsten Erstversuche pro Malaufgabe. Für „Sicher und zügig“ zählen mindestens 85 % richtige Erstversuche und mindestens drei gemessene richtige Antworten. Deren Median darf höchstens ${multiplicationFluencyMs / 1000} Sekunden betragen. Ältere Antworten können ohne Zeit vorliegen. Tauschaufgaben sind zusammengefasst.</p>
+    <p class="learner-dialog-note">Die App betrachtet bis zu sechs der jüngsten Erstversuche pro Malaufgabe. Für „Sicher und zügig“ müssen mindestens 85 % selbstständig richtig sein. Mindestens drei dieser Antworten brauchen eine gemessene Zeit. Deren Median darf höchstens ${multiplicationFluencyMs / 1000} Sekunden betragen. Tauschaufgaben zählen zusammen. Pro Runde kommt höchstens eine Aufgabe mit 1 oder 10 vor.</p>
     <div class="report-table-wrap" tabindex="0" role="region" aria-label="Bewertungen der Einmaleins-Aufgaben">
       <table class="report-table">
-        <thead><tr><th scope="col">Aufgabe</th><th scope="col">Bewertung</th><th scope="col">Erstversuche richtig</th><th scope="col">Lösungszeit bei richtigen Antworten</th></tr></thead>
+        <thead><tr><th scope="col">Aufgabe</th><th scope="col">Bewertung</th><th scope="col">Erstversuche richtig</th><th scope="col">Lösungszeit bei richtigen Antworten</th><th scope="col">Bestzeit</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
     </div>`;
@@ -1266,7 +1349,7 @@ function makeQuestion(topic) {
       b = randomInt(1, subtract ? a : limit - a);
       const answer = subtract ? a - b : a + b;
       const operator = subtract ? "−" : "+";
-      return { text: `Wie viel ist ${a} ${operator} ${b}?`, answer, hint: "Rechne stellenweise und prüfe durch Überschlagen.", solution: `${a} ${operator} ${b} = ${answer}` };
+      return { writtenCalculation: Math.max(a, b) >= 100 ? { left: a, right: b, operator } : null, text: `Wie viel ist ${a} ${operator} ${b}?`, answer, hint: "Rechne stellenweise und prüfe durch Überschlagen.", solution: `${a} ${operator} ${b} = ${answer}` };
     }
     case "compare": {
       const limit = progress.grade === 1 ? 20 : 100;
@@ -2596,7 +2679,7 @@ function questionIdentity(question) {
 }
 
 function makeUniqueQuestions(topic, count, previousRound = new Set()) {
-  if (isEinmaleins(topic)) return selectMultiplicationQuestions(topic, count, previousRound);
+  if (isEinmaleins(topic)) return selectMultiplicationQuestions(count, previousRound);
   const candidates = new Map();
   // Größere Auswahl sammeln, damit bekannte Aufgaben nicht aus Zufall früh zurückkehren.
   // Die Obergrenze verhindert Stillstand bei endlichen Pools oder konstanter Zufallsfolge.
@@ -2718,7 +2801,7 @@ function startLesson(topicIndex, previousQuestions = []) {
   const topics = currentTopics();
   const topic = topics[topicIndex];
   const previousRound = new Set(previousQuestions.map(question => question.multiplicationKey || questionIdentity(question)));
-  const questions = makeUniqueQuestions(topic, exercisesPerLesson, previousRound);
+  const questions = makeUniqueQuestions(topic, exercisesForTopic(topic), previousRound);
   if (!isEinmaleins(topic)) rememberQuestions(questions);
   activeLesson = {
     topic,
@@ -2804,6 +2887,7 @@ function renderLesson() {
         ${taskImage ? `<img class="task-illustration" src="${escapeHtml(taskImage.src)}?v=20261118-bagfix1" width="112" height="112" alt="${escapeHtml(taskImage.alt)}">` : ""}
         <h2 id="exercise-question" tabindex="-1" class="question${question.note ? " question-with-note" : ""}"${question.note ? ' aria-describedby="question-note"' : ""}>${progress.subject === "english" ? renderEnglishText(question.text, question.english?.text, true, question) : escapeHtml(question.text)}${question.note ? '<sup class="question-note-marker" aria-hidden="true">*</sup>' : ""}</h2>
         ${question.note ? `<p class="question-note" id="question-note">* ${escapeHtml(question.note)}</p>` : ""}
+        ${question.multiplicationKey ? `<p class="section-copy" id="multiplication-best-time" role="status">Bestzeit: ${formatMultiplicationBestTime(multiplicationStats()[question.multiplicationKey]?.bestMs)}</p>` : ""}
         ${question.audioText || question.modelText ? `
           <div class="english-audio">
             <button class="secondary-button" type="button" id="english-audio-button">${question.audioText ? "▶ Hörtext abspielen" : "▶ Anhören und nachsprechen"}</button>
@@ -2814,7 +2898,7 @@ function renderLesson() {
       </div>
       <div class="exercise-answer" data-lesson-panel="answer">
         <h2 class="answer-title" tabindex="-1" hidden>${question.options ? "Wähle deine Antwort" : "Gib deine Antwort ein"}</h2>
-        ${question.options ? `
+        ${question.writtenCalculation ? renderWrittenCalculation(question.writtenCalculation) : question.options ? `
           <div class="options-list" id="options-list" role="group" aria-label="Wähle deine Antwort">
              ${question.options.map((o, i) => {
                const choice = String(o);
@@ -2836,6 +2920,11 @@ function renderLesson() {
         <h2 tabindex="-1">Tipp</h2>
         <p>${isEnglish ? renderEnglishText(question.hint, question.english?.hint) : escapeHtml(question.hint)}</p>
       </section>` : ""}
+      ${question.multiplicationKey ? `<section class="lesson-extra" data-lesson-panel="solution" hidden>
+        <h2 tabindex="-1">${escapeHtml(question.solution)}</h2>
+        <p>${escapeHtml(question.hint)}</p>
+        <button class="primary-button" id="multiplication-next" type="button">Weiter →</button>
+      </section>` : ""}
       ${question.audioText ? `<section class="lesson-extra" data-lesson-panel="transcript" hidden>
         <h2 tabindex="-1">Hörtext</h2>
         <p lang="en">${renderEnglishText(question.audioText, [question.audioText], true)}</p>
@@ -2853,6 +2942,7 @@ function renderLesson() {
     <div class="exercise-actions">
       <div class="exercise-actions-left" id="exercise-tools">
         ${question.hint ? '<button class="hint-button" data-lesson-open="hint" type="button">Tipp</button>' : ""}
+        ${question.multiplicationKey ? '<button class="hint-button" id="multiplication-reveal" type="button">Lösung anzeigen</button>' : ""}
         <button class="hint-button" id="report-button" type="button">Fehler melden</button>
         ${isEnglish ? '<button class="hint-button" data-lesson-open="audio-report" type="button">Audio melden</button>' : ""}
       </div>
@@ -2879,6 +2969,7 @@ function renderLesson() {
   }
   const answerForm = document.querySelector("#answer-form");
   if (answerForm) answerForm.addEventListener("submit", checkAnswer);
+  if (question.writtenCalculation) bindWrittenCalculation();
   const optionsList = document.getElementById('options-list');
   if (optionsList) {
     optionsList.querySelectorAll('.option-button').forEach(btn => {
@@ -2891,6 +2982,8 @@ function renderLesson() {
   lessonView.querySelectorAll("[data-lesson-open]").forEach(button => {
     button.addEventListener("click", () => showLessonPanel(button.dataset.lessonOpen));
   });
+  lessonView.querySelector("#multiplication-reveal")?.addEventListener("click", () => revealMultiplicationSolution(question));
+  lessonView.querySelector("#multiplication-next")?.addEventListener("click", nextQuestion);
   document.querySelector("#lesson-return").addEventListener("click", () => showLessonPanel(activeLesson.taskPanel));
   document.querySelector("#lesson-switch").addEventListener("click", () => {
     showLessonPanel(activeLesson.taskPanel === "answer" ? "prompt" : "answer");
@@ -2901,9 +2994,6 @@ function renderLesson() {
     : null;
   activeLesson.taskPanel = question.audioText || question.modelText ? "prompt" : "combined";
   showLessonPanel(activeLesson.taskPanel);
-  if (progress.subject === "math" && position > 0) {
-    lessonView.querySelector("#answer-input")?.focus({ preventScroll: true });
-  }
   fitLessonTask();
   window.scrollTo(0, 0);
 }
@@ -2911,6 +3001,7 @@ function renderLesson() {
 function showLessonPanel(panel) {
   const isTask = ["combined", "prompt", "answer"].includes(panel);
   if (isTask) activeLesson.taskPanel = panel;
+  if (panel === "hint" && activeLesson.multiplicationTimer) activeLesson.multiplicationTimer.assisted = true;
   activeLesson.visiblePanel = panel;
   updateMultiplicationTimer();
 
@@ -2920,11 +3011,14 @@ function showLessonPanel(panel) {
   });
   lessonView.querySelector(".answer-title").hidden = panel !== "answer";
   lessonView.querySelector("#exercise-tools").hidden = !isTask;
-  lessonView.querySelector("#lesson-return").hidden = isTask;
+  lessonView.querySelector("#lesson-return").hidden = isTask || panel === "solution";
   const switchButton = lessonView.querySelector("#lesson-switch");
   switchButton.hidden = !isTask || panel === "combined";
   switchButton.textContent = panel === "answer" ? "← Aufgabe ansehen" : "Zur Antwort →";
   lessonView.querySelector("[data-lesson-panel]:not([hidden]) h2")?.focus({ preventScroll: true });
+  if (panel === "answer" || panel === "combined") {
+    (lessonView.querySelector('.written-result[data-place="0"]') || lessonView.querySelector("#answer-input"))?.focus({ preventScroll: true });
+  }
 }
 
 function updateMultiplicationTimer() {
@@ -2946,13 +3040,67 @@ document.addEventListener("visibilitychange", updateMultiplicationTimer);
 function fitLessonTask(preferredPanel = "prompt") {
   if (lessonView.hidden || activeLesson?.visiblePanel !== "combined") return;
   // Leave the current input visible when a mobile keyboard resizes the viewport.
-  if (document.activeElement?.id === "answer-input") return;
+  if (document.activeElement?.id === "answer-input" || document.activeElement?.classList.contains("written-result")) return;
   if (lessonView.getBoundingClientRect().height > window.innerHeight + 1) {
     showLessonPanel(preferredPanel);
   }
 }
 
 window.addEventListener("resize", () => fitLessonTask());
+
+// Fixed columns keep operands, working notes and result digits aligned.
+function renderWrittenCalculation(calculation) {
+  const { left, right, operator } = calculation;
+  const columns = Math.max(String(left).length, String(right).length) + (operator === "+" ? 1 : 0);
+  const places = Array.from({ length: columns }, (_, index) => columns - index - 1);
+  const names = ["Einer", "Zehner", "Hunderter", "Tausender", "Zehntausender", "Hunderttausender", "Millionen"];
+  const placeName = place => names[place] || `Stelle ${place + 1}`;
+  const row = (number, withCarries = false) => String(number).padStart(columns, " ").split("").map((digit, index) => {
+    const place = places[index];
+    const carry = withCarries && place > 0 ? `<button class="written-carry" type="button" aria-pressed="false" aria-label="Eins im Sinn: ${placeName(place)}" title="Eins im Sinn: ${placeName(place)}">1</button>` : "";
+    return `<span class="written-digit${withCarries ? " written-operand-cell" : ""}">${digit === " " ? "&nbsp;" : digit}${carry}</span>`;
+  }).join("");
+  return `<form class="written-form" id="answer-form">
+    <div class="written-scroll">
+      <div class="written-calculation" style="--written-columns:${columns}" role="group" aria-label="${left} ${operator === "+" ? "plus" : "minus"} ${right}">
+        <span></span>${row(left)}
+        <span class="written-digit">${operator}</span>${row(right, true)}
+        <span class="written-rule" aria-hidden="true"></span>
+        <span></span>${places.map(place => `<input class="written-result" type="text" inputmode="numeric" maxlength="1" autocomplete="off" data-place="${place}" aria-label="Ergebnis: ${placeName(place)}">`).join("")}
+      </div>
+    </div>
+    <p class="written-help">Beginne rechts bei den Einern. Tippe auf eine kleine 1, um sie ein- oder auszuschalten. Die Einsen sind deine Rechenhilfe.</p>
+    ${operator === "−" ? '<p class="written-help">Beim Ergänzen: Passt die untere Ziffer nicht in die obere, ergänze bis zur oberen Ziffer plus zehn und merke eine 1 in der nächsten Spalte.</p>' : ''}
+    <button class="primary-button" type="submit">Prüfen</button>
+  </form>`;
+}
+
+function bindWrittenCalculation() {
+  const fields = [...lessonView.querySelectorAll(".written-result")];
+  lessonView.querySelectorAll(".written-carry").forEach(button => {
+    // Pointer activation must keep the current digit field and mobile keyboard active.
+    button.addEventListener("pointerdown", event => {
+      if (document.activeElement?.classList.contains("written-result")) event.preventDefault();
+    });
+    button.addEventListener("click", () => button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true")));
+  });
+  fields.forEach((field, index) => {
+    field.addEventListener("input", () => {
+      field.value = field.value.replace(/[^0-9]/g, "").slice(-1);
+      if (field.value && index > 0) fields[index - 1].focus();
+    });
+    field.addEventListener("keydown", event => {
+      const next = event.key === "ArrowLeft" ? index - 1 : event.key === "ArrowRight" ? index + 1 : event.key === "Backspace" && !field.value ? index + 1 : -1;
+      if (fields[next]) { event.preventDefault(); fields[next].focus(); }
+    });
+  });
+}
+
+function readWrittenAnswer(fields) {
+  // Empty leading cells are allowed, gaps within the result are not.
+  const result = fields.map(field => field.value || " ").join("").trimStart();
+  return /^\d+$/.test(result) ? result : "";
+}
 
 function parseAnswer(value) {
   const normalized = value.trim().replace(",", ".");
@@ -2961,6 +3109,40 @@ function parseAnswer(value) {
     return denominator === 0 ? Number.NaN : numerator / denominator;
   }
   return /^-?\d+(?:\.\d+)?$/.test(normalized) ? Number(normalized) : Number.NaN;
+}
+
+function recordMultiplicationAttempt(key, correct, revealed = false) {
+  const timer = activeLesson.multiplicationTimer;
+  const ms = !revealed && timer
+    ? Math.round(timer.elapsed + (timer.since === null ? 0 : performance.now() - timer.since))
+    : null;
+  activeLesson.multiplicationTimer = null;
+  const stats = multiplicationStats();
+  const stat = stats[key] ||= { correct: 0, total: 0 };
+  stat.total += 1;
+  if (correct) stat.correct += 1;
+  stat.lastSeen = multiplicationAttemptCount(stats);
+  stat.lastAnsweredAt = Date.now();
+  const assisted = revealed || timer?.assisted === true;
+  if (correct && !assisted && ms !== null && (stat.bestMs == null || ms < stat.bestMs)) {
+    stat.bestMs = ms;
+    const bestTime = lessonView.querySelector("#multiplication-best-time");
+    if (bestTime) bestTime.textContent = `Neue Bestzeit: ${formatMultiplicationBestTime(ms)}`;
+  }
+  stat.recent = [...(stat.recent || []), { correct, ms, assisted }].slice(-multiplicationWindow);
+  saveLearners();
+}
+
+function revealMultiplicationSolution(question) {
+  if (activeLesson.resolved) return;
+  const { firstAttempts, position } = activeLesson;
+  if (firstAttempts[position] === null) {
+    firstAttempts[position] = false;
+    recordMultiplicationAttempt(question.multiplicationKey, false, true);
+  }
+  activeLesson.resolved = true;
+  updateLessonProgress();
+  showLessonPanel("solution");
 }
 
 function checkAnswer(event, submittedAnswer, choiceButton) {
@@ -2976,6 +3158,8 @@ function checkAnswer(event, submittedAnswer, choiceButton) {
   let rawSubmitted;
   if (submittedAnswer !== undefined) {
     rawSubmitted = String(submittedAnswer);
+  } else if (question.writtenCalculation) {
+    rawSubmitted = readWrittenAnswer([...lessonView.querySelectorAll(".written-result")]);
   } else if (input) {
     rawSubmitted = input.value;
   } else {
@@ -2985,7 +3169,7 @@ function checkAnswer(event, submittedAnswer, choiceButton) {
 
   const answer = typeof question.answer === "number" ? parseAnswer(rawSubmitted) : rawSubmitted.trim().replace(/\s+/g, " ");
   if (!rawSubmitted.trim() || (typeof answer === "number" && !Number.isFinite(answer))) {
-    retryFeedback.textContent = typeof answer === "number"
+    retryFeedback.textContent = question.writtenCalculation ? "Trage die Ergebnisziffern ohne Lücken ein." : typeof answer === "number"
       ? "Gib bitte eine Zahl oder einen Bruch ein, zum Beispiel 3/4."
       : "Gib bitte zuerst deine Antwort ein.";
     if (input) input.focus();
@@ -3012,16 +3196,7 @@ function checkAnswer(event, submittedAnswer, choiceButton) {
     activeLesson.firstAttempts[activeLesson.position] = isCorrect;
     if (isCorrect) activeLesson.correct += 1;
     if (question.multiplicationKey) {
-      const timer = activeLesson.multiplicationTimer;
-      const ms = timer ? Math.round(timer.elapsed + (timer.since === null ? 0 : performance.now() - timer.since)) : null;
-      activeLesson.multiplicationTimer = null;
-      const key = question.multiplicationKey;
-      const stats = multiplicationStats();
-      const stat = stats[key] ||= { correct: 0, total: 0 };
-      stat.total += 1;
-      if (isCorrect) stat.correct += 1;
-      stat.recent = [...(stat.recent || []), { correct: isCorrect, ms }].slice(-multiplicationWindow);
-      saveLearners();
+      recordMultiplicationAttempt(question.multiplicationKey, isCorrect);
     }
   }
 
@@ -3056,7 +3231,9 @@ function checkAnswer(event, submittedAnswer, choiceButton) {
     updateLessonProgress();
     animateLessonPoints(earnedPoints, origin);
   } else {
-    retryFeedback.textContent = "Noch nicht ganz. Versuch es noch einmal.";
+    retryFeedback.textContent = question.multiplicationKey
+      ? `Noch nicht ganz. ${question.hint}`
+      : "Noch nicht ganz. Versuch es noch einmal.";
     if (input) input.select();
     fitLessonTask("answer");
     updateLessonProgress();
@@ -3153,6 +3330,14 @@ function nextQuestion() {
   if (last) {
     finishLesson();
     return;
+  }
+  const { questions, firstAttempts, position, previousRound } = activeLesson;
+  if (questions[position].multiplicationKey && firstAttempts[position] === false && firstAttempts[position - 1] === false) {
+    const next = position + 1;
+    const easier = questions.findIndex((question, index) =>
+      index >= next && question.multiplicationWarmup && !previousRound.has(question.multiplicationKey)
+    );
+    if (easier > next) [questions[next], questions[easier]] = [questions[easier], questions[next]];
   }
   activeLesson.position += 1;
   activeLesson.resolved = false;
