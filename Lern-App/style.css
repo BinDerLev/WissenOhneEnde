@@ -1597,9 +1597,9 @@ body:has(#lesson:not([hidden])) {
   }
 
   .topbar {
-    min-height: 64px;
+    min-height: 0;
     flex-wrap: wrap;
-    padding: 14px 0;
+    padding: 8px 0 10px;
   }
 
   .topbar-actions {
@@ -1612,7 +1612,9 @@ body:has(#lesson:not([hidden])) {
   }
 
   .topbar-actions {
-    gap: 9px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
   }
 
   .topbar-note {
@@ -1631,13 +1633,34 @@ body:has(#lesson:not([hidden])) {
 
   .welcome-row {
     gap: 11px;
-    margin-bottom: 23px;
-    padding: 24px 20px;
+    margin-bottom: 18px;
+    padding: 20px 18px;
+  }
+
+  .main-content {
+    padding-top: 18px;
+    padding-bottom: 40px;
+  }
+
+  .welcome-row .eyebrow {
+    margin-bottom: 9px;
+  }
+
+  .welcome-row h1 {
+    margin-bottom: 9px;
+    font-size: clamp(32px, 8.5vw, 40px);
+    line-height: 1.04;
+  }
+
+  .welcome-row .intro {
+    font-size: 15px;
+    line-height: 1.45;
   }
 
   .progress-card {
     width: 100%;
-    padding: 12px;
+    gap: 9px;
+    padding: 10px;
   }
 
   .progress-icon {
@@ -1648,8 +1671,9 @@ body:has(#lesson:not([hidden])) {
   .grade-panel {
     align-items: stretch;
     flex-direction: column;
-    gap: 16px;
-    padding: 20px;
+    gap: 12px;
+    margin-bottom: 30px;
+    padding: 17px;
   }
 
   .select-wrap {
@@ -1733,7 +1757,30 @@ body:has(#lesson:not([hidden])) {
   }
 
   .topbar-actions {
-    gap: 6px;
+    gap: 8px;
+  }
+
+  .topbar-actions > .parent-button,
+  .topbar-actions > .games-button,
+  #learner-home,
+  #learner-home .parent-button {
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+    padding-inline: 4px;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .topbar-actions > .parent-button,
+  .topbar-actions > .games-button {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .topbar-actions #learner-name {
+    display: inline-block;
+    max-width: 54px;
   }
 
   .select-controls {

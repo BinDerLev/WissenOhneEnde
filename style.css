@@ -194,34 +194,10 @@ body {
 }
 
 .game-controller {
-    width: 240px;
-    height: 150px;
-    border-radius: 34px;
-    background: linear-gradient(135deg, #fffefa 0%, #dce8ed 100%);
-    border: 1px solid var(--line-strong);
-    position: relative;
-    box-shadow: 0 18px 36px rgba(15, 22, 25, 0.06);
-}
-
-.game-controller::before,
-.game-controller::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    border: 2px solid var(--line-strong);
-    background: #fff;
-    transform: translateY(-50%);
-}
-
-.game-controller::before {
-    left: 28px;
-}
-
-.game-controller::after {
-    right: 28px;
+    display: block;
+    width: min(100%, 320px);
+    height: auto;
+    filter: drop-shadow(0 18px 18px rgba(53, 59, 48, 0.13));
 }
 
 .filter-section {
