@@ -353,7 +353,7 @@ function exercisesForTopic(topic) {
   return isEinmaleins(topic) ? exercisesPerLesson * 2 : exercisesPerLesson;
 }
 
-function multiplicationAssessment(stat) {
+function multiplicationAssessment(key, stat) {
   if (!stat) return { level: "new", correct: 0, attempts: 0, medianMs: null, timedCount: 0 };
 
   const recent = stat.recent || [];
@@ -366,10 +366,11 @@ function multiplicationAssessment(stat) {
   const middle = Math.floor(times.length / 2);
   const medianMs = !times.length ? null : times.length % 2 ? times[middle] : (times[middle - 1] + times[middle]) / 2;
 
+  const requiredTimedAnswers = key.split("×").some(factor => ["1", "5", "10"].includes(factor)) ? 1 : 3;
   let level = "practicing";
   if (correct / attempts < 0.7) {
     level = "difficult";
-  } else if (correct / attempts >= 0.85 && times.length >= 3) {
+  } else if (correct / attempts >= 0.85 && times.length >= requiredTimedAnswers) {
     level = medianMs <= multiplicationFluencyMs ? "secure" : "slow";
   }
   return { level, correct, attempts, medianMs, timedCount: times.length };
@@ -406,7 +407,7 @@ function selectMultiplicationQuestions(count, previousRound = new Set(), prefix 
       if (used.has(key)) continue;
       const [a, b] = pickRandom([[left, right], [right, left]]);
       const stat = stats[key];
-      const { level } = multiplicationAssessment(stat);
+      const { level } = multiplicationAssessment(key, stat);
       const lastAttempt = stat?.recent?.at(-1);
       const needsRetry = lastAttempt?.correct === false || lastAttempt?.assisted === true;
       const lastSeen = Number.isSafeInteger(stat?.lastSeen) && stat.lastSeen <= attemptCount ? stat.lastSeen : null;
@@ -530,10 +531,10 @@ function renderLearnerDialog(view = "list") {
   const stats = Object.entries(profile.stats);
   const practiced = stats.reduce((sum, [, stat]) => sum + stat.total, 0);
   const renderStats = (levels, empty) => {
-    const matches = stats.filter(([, stat]) => levels.includes(multiplicationAssessment(stat).level));
+    const matches = stats.map(([key, stat]) => [key, multiplicationAssessment(key, stat)])
+      .filter(([, { level }]) => levels.includes(level));
     matches.sort(([first], [second]) => first.localeCompare(second, "de", { numeric: true }));
-    return matches.length ? `<ul>${matches.map(([key, stat]) => {
-      const { correct, attempts: total } = multiplicationAssessment(stat);
+    return matches.length ? `<ul>${matches.map(([key, { correct, attempts: total }]) => {
       return `<li><strong>${escapeHtml(key.replace("×", " × "))}</strong><span>${correct} von ${total} richtig</span></li>`;
     }).join("")}</ul>` : `<p class="learner-empty-stat">${empty}</p>`;
   };
@@ -562,7 +563,7 @@ function renderLearnerDialog(view = "list") {
       ${practiced ? `<p class="learner-dialog-note">Die letzten Erstversuche zählen. Richtige Antworten gehen auch mit ihrer Lösungszeit ein. Tauschaufgaben zählen zusammen.</p>
         <div class="learner-stat-columns">
           <div><h4>Hier hilft mehr Übung</h4>${renderStats(["difficult", "slow"], "Keine offenen Stolperstellen.")}</div>
-          <div><h4>Sitzt schon sicher</h4>${renderStats(["secure"], "Hier stehen Aufgaben, die du wiederholt richtig und zügig löst.")}</div>
+          <div><h4>Sitzt schon sicher</h4>${renderStats(["secure"], "Hier stehen Aufgaben, die du selbstständig richtig und zügig löst.")}</div>
         </div>` : '<p class="learner-empty-stat">Sobald du Einmaleins-Aufgaben beantwortest, siehst du hier deinen Übungsstand.</p>'}
     </section>
     <div class="learner-profile-actions">
@@ -812,8 +813,9 @@ function renderMultiplicationReport() {
   const tasks = [];
   for (let a = 1; a <= 10; a += 1) {
     for (let b = a; b <= 10; b += 1) {
-      const stat = profile.stats[multiplicationKey(a, b)];
-      tasks.push({ a, b, bestMs: stat?.bestMs, ...multiplicationAssessment(stat) });
+      const key = multiplicationKey(a, b);
+      const stat = profile.stats[key];
+      tasks.push({ a, b, bestMs: stat?.bestMs, ...multiplicationAssessment(key, stat) });
     }
   }
   const rank = Object.keys(multiplicationRatings);
@@ -828,7 +830,7 @@ function renderMultiplicationReport() {
     </tr>`).join("");
   return `
     <p class="learner-dialog-note">Lernprofil <strong>${escapeHtml(profile.name)}</strong></p>
-    <p class="learner-dialog-note">Die App betrachtet bis zu sechs der jüngsten Erstversuche pro Malaufgabe. Für „Sicher und zügig“ müssen mindestens 85 % selbstständig richtig sein. Mindestens drei dieser Antworten brauchen eine gemessene Zeit. Deren Median darf höchstens ${multiplicationFluencyMs / 1000} Sekunden betragen. Tauschaufgaben zählen zusammen. Pro Runde kommt höchstens eine Aufgabe mit 1 oder 10 vor.</p>
+    <p class="learner-dialog-note">Die App betrachtet bis zu sechs der jüngsten Erstversuche pro Malaufgabe. Für „Sicher und zügig“ müssen mindestens 85 % selbstständig richtig sein. Bei Aufgaben mit 1, 5 oder 10 reicht eine richtige Antwort mit gemessener Zeit. Bei den übrigen Aufgaben sind es mindestens drei. Der Median dieser Zeiten darf höchstens ${multiplicationFluencyMs / 1000} Sekunden betragen. Tauschaufgaben zählen zusammen. Pro Runde kommt höchstens eine Aufgabe mit 1 oder 10 vor.</p>
     <div class="report-table-wrap" tabindex="0" role="region" aria-label="Bewertungen der Einmaleins-Aufgaben">
       <table class="report-table">
         <thead><tr><th scope="col">Aufgabe</th><th scope="col">Bewertung</th><th scope="col">Erstversuche richtig</th><th scope="col">Lösungszeit bei richtigen Antworten</th><th scope="col">Bestzeit</th></tr></thead>
@@ -3155,6 +3157,7 @@ function recordMultiplicationAttempt(key, correct, revealed = false) {
     timing.totalMs += ms;
   }
   if (correct && !assisted && ms !== null && (stat.bestMs == null || ms < stat.bestMs)) {
+    if (stat.bestMs != null) activeLesson.improvedBestTime = true;
     stat.bestMs = ms;
     const bestTime = lessonView.querySelector("#multiplication-best-time");
     if (bestTime) bestTime.textContent = `Neue Bestzeit: ${formatMultiplicationBestTime(ms)}`;
@@ -3384,6 +3387,9 @@ function finishLesson() {
   const averageTime = isEinmaleins(topic) ? multiplicationAverageTenths(profile) : null;
   const startingAverage = activeLesson.multiplicationStartingAverages?.get(profile.id);
   const improvement = startingAverage == null || averageTime === null ? 0 : startingAverage - averageTime;
+  const month = new Date().getMonth();
+  const season = month < 2 || month === 11 ? "winter" : month < 5 ? "spring" : month < 8 ? "summer" : "autumn";
+  const seasonalSymbols = { winter: ["❄", "✦", "★"], spring: ["✿", "❀", "✦"], summer: ["☀", "✦", "✿"], autumn: ["🍂", "✦", "🍁"] };
   progress.completed += 1;
   const currentCoinBalance = getCoinBalance();
   const coinBalance = currentCoinBalance === null ? null : currentCoinBalance + 1;
@@ -3409,21 +3415,25 @@ function finishLesson() {
       : "Gut geübt! Mit jeder Runde wird es leichter.";
   lessonView.innerHTML = `
     <div class="lesson-profile-row" data-lesson-profile></div>
-    <div class="summary-card" tabindex="-1">
-      <div class="completion-stage" data-grade="${progress.grade}" aria-hidden="true">
-        <span class="completion-ring"></span><span class="completion-ring completion-ring-outer"></span>
+    <div class="summary-card" data-season="${season}" tabindex="-1">
+      <div class="summary-celebration">
+      <div class="completion-stage" data-grade="${progress.grade}">
+        <span class="completion-ring" aria-hidden="true"></span><span class="completion-ring completion-ring-outer" aria-hidden="true"></span>
         ${Array.from({ length: 28 }, (_, index) => {
           const angle = index / 28 * Math.PI * 2;
           const radius = 76 + index % 3 * 22;
-          return `<span class="completion-spark" style="--spark-x:${Math.cos(angle) * radius}px;--spark-y:${Math.sin(angle) * radius}px;--spark-delay:${index % 5 * 70}ms;--spark-color:${["#e9b550", "#80b9a3", "#91adca", "#d99b9e"][index % 4]}">${index % 3 ? "✦" : "★"}</span>`;
+          return `<span class="completion-spark" aria-hidden="true" style="--spark-x:${Math.cos(angle) * radius}px;--spark-y:${Math.sin(angle) * radius}px;--spark-delay:${index % 5 * 120}ms;--spark-color:${["#e9b550", "#80b9a3", "#91adca", "#d99b9e"][index % 4]}">${seasonalSymbols[season][index % 3]}</span>`;
         }).join("")}
-        <span class="completion-coin">★</span>
-        <span class="completion-plus">+1</span>
+        <button class="completion-coin" type="button" aria-label="Animation erneut abspielen">★</button>
+        <span class="completion-plus" aria-hidden="true">+1</span>
       </div>
       <p class="eyebrow">EINHEIT ABGESCHLOSSEN</p>
       <h2>Das hast du gut gemacht!</h2>
       <p>${message}</p>
       <div class="summary-coin-reward">+1 Münze für die Spiele!</div>
+      ${activeLesson.improvedBestTime ? '<div class="summary-record">✦ Neue Bestzeit! ✦</div>' : ""}
+      </div>
+      <div class="summary-details">
       <div class="summary-score"><strong>+${activeLesson.points || 0} ${activeLesson.points === 1 ? "Punkt" : "Punkte"} gesammelt!</strong><span>${progress.points} ${progress.points === 1 ? "Punkt" : "Punkte"} insgesamt</span></div>
       <p>Alle ${questions.length} Aufgaben bei „${topic.title}“ geschafft.</p>
       ${averageTime === null ? "" : `<div class="summary-score">
@@ -3436,9 +3446,19 @@ function finishLesson() {
         <button class="secondary-button" id="finish-button" type="button">Zur Themenübersicht</button>
         <a class="secondary-button summary-games-link" href="../index.html">Zu den Spielen →</a>
       </div>
+      </div>
     </div>
   `;
   lessonView.querySelector("[data-lesson-profile]")?.append(learnerButton);
+  lessonView.querySelector(".completion-coin").addEventListener("click", () => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    lessonView.querySelectorAll(".completion-stage, .completion-stage *").forEach(element => {
+      element.getAnimations().forEach(animation => {
+        animation.cancel();
+        animation.play();
+      });
+    });
+  });
   document.querySelector("#repeat-lesson-button").addEventListener("click", () => startLesson(topicIndex, questions));
   document.querySelector("#finish-button").addEventListener("click", renderDashboard);
   completedCount.textContent = String(progress.completed);

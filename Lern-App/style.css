@@ -1164,8 +1164,16 @@ body:has(#lesson:not([hidden])) {
 }
 
 .summary-card {
+  width: 100%;
+  min-width: 0;
   text-align: center;
   box-shadow: var(--shadow);
+}
+
+.summary-celebration,
+.summary-details {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .completion-stage {
@@ -1190,6 +1198,7 @@ body:has(#lesson:not([hidden])) {
   background: radial-gradient(circle at 30% 25%, #fff6b8, #f4cd67 55%, #e3aa37);
   box-shadow: inset 0 0 0 3px #fff0ab, 0 10px 0 #bf8b29, 0 18px 35px #c39c3840;
   color: #ad7a1f;
+  cursor: pointer;
   font-size: 57px;
   text-shadow: 0 2px #fff4b2;
   animation: completion-coin 1800ms cubic-bezier(.18,.75,.28,1) both;
@@ -1234,7 +1243,8 @@ body:has(#lesson:not([hidden])) {
   top: 50%;
   color: var(--spark-color);
   font-size: 24px;
-  animation: completion-spark 2200ms var(--spark-delay) ease-out both;
+  pointer-events: none;
+  animation: completion-spark 3800ms var(--spark-delay) ease-out both;
 }
 
 .completion-stage[data-grade="5"] .completion-spark,
@@ -1300,10 +1310,53 @@ body:has(#lesson:not([hidden])) {
   font-size: 25px;
 }
 
-.summary-card > p {
+.summary-card p {
   color: var(--muted);
   font-size: 14px;
   line-height: 1.6;
+}
+
+.summary-record {
+  display: inline-block;
+  margin-top: 12px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: #fff0c4;
+  color: #805a15;
+  font-weight: 800;
+  animation: record-celebrate 800ms 700ms both;
+}
+
+.summary-card[data-season="winter"] .completion-stage { background: radial-gradient(ellipse, #d5e9f6, transparent 70%); }
+.summary-card[data-season="spring"] .completion-stage { background: radial-gradient(ellipse, #f7dce9, transparent 70%); }
+.summary-card[data-season="summer"] .completion-stage { background: radial-gradient(ellipse, #fff0bd, transparent 70%); }
+.summary-card[data-season="autumn"] .completion-stage { background: radial-gradient(ellipse, #f5dfc5, transparent 70%); }
+
+@keyframes record-celebrate {
+  0% { opacity: 0; transform: scale(.6) rotate(-6deg); }
+  60% { opacity: 1; transform: scale(1.12) rotate(3deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+@media (min-width: 761px) {
+  .summary-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 24px;
+    padding: clamp(16px, 3vh, 28px);
+  }
+
+  .summary-card .completion-stage {
+    height: clamp(145px, 24vh, 220px);
+    margin: 0 0 4px;
+  }
+
+  .summary-card .completion-plus { top: calc(50% + 28px); }
+  .summary-card .summary-score { margin: 10px 0; padding: 10px; }
+  .summary-card .summary-score span { margin-top: 4px; }
+  .summary-card p { margin-bottom: 8px; line-height: 1.4; }
+  .summary-card .summary-actions { margin-top: 12px; }
 }
 
 .summary-score {
@@ -1337,6 +1390,35 @@ body:has(#lesson:not([hidden])) {
   justify-content: center;
   gap: 8px;
   margin-top: 18px;
+}
+
+@media (max-width: 760px) {
+  .lesson-view.is-summary {
+    justify-content: flex-start;
+  }
+
+  .summary-card {
+    padding: 18px 16px;
+  }
+
+  .summary-card .completion-stage {
+    height: 180px;
+    margin: 0 0 8px;
+  }
+
+  .summary-card .completion-plus {
+    top: calc(50% + 28px);
+  }
+
+  .summary-card h2 {
+    font-size: clamp(22px, 6vw, 25px);
+    line-height: 1.15;
+  }
+
+  .summary-card p { line-height: 1.45; }
+  .summary-card .summary-score { margin: 14px 0; padding: 12px; }
+  .summary-card .summary-score strong { font-size: clamp(18px, 5vw, 23px); }
+  .summary-actions > * { max-width: 100%; }
 }
 
 .parent-report {
