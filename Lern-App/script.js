@@ -270,6 +270,7 @@ const multiplicationRoundMix = [
 ];
 const multiplicationWeekMs = 7 * 24 * 60 * 60 * 1000;
 const multiplicationBestTimeFormat = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
+const multiplicationAverageTimeFormat = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const learnerData = loadLearners();
 
 function loadLearners() {
@@ -298,6 +299,18 @@ function loadLearners() {
           }
           stat.bestMs = Number.isFinite(bestMs) ? bestMs : null;
         }
+        const timing = profile.multiplicationTiming;
+        if (!Number.isSafeInteger(timing?.count) || timing.count < 0 || !Number.isFinite(timing.totalMs) || timing.totalMs < 0) {
+          profile.multiplicationTiming = { count: 0, totalMs: 0 };
+          for (const stat of Object.values(profile.stats)) {
+            for (const attempt of stat.recent) {
+              if (attempt.correct && !attempt.assisted && attempt.ms !== null) {
+                profile.multiplicationTiming.count += 1;
+                profile.multiplicationTiming.totalMs += attempt.ms;
+              }
+            }
+          }
+        }
       }
       if (data.learners.length) return data;
     }
@@ -324,6 +337,13 @@ function multiplicationKey(a, b) { return `${Math.min(a, b)}×${Math.max(a, b)}`
 function multiplicationStats() { return activeLearner().stats; }
 function formatMultiplicationBestTime(ms) {
   return Number.isFinite(ms) ? `${multiplicationBestTimeFormat.format(ms / 1000)} s` : "–";
+}
+function multiplicationAverageTenths(profile) {
+  const timing = profile.multiplicationTiming;
+  return timing?.count ? Math.round(timing.totalMs / timing.count / 100) : null;
+}
+function formatMultiplicationAverage(tenths) {
+  return `${multiplicationAverageTimeFormat.format(tenths / 10)} s`;
 }
 function isEinmaleins(topic) {
   return progress.subject === "math" && topic.skill === "multiply" && !topic.written && !topic.mode;
@@ -468,6 +488,7 @@ function saveActiveProfile(id) {
 function renderLearnerDialog(view = "list") {
   learnerDialog.scrollTop = 0;
   const profile = activeLearner();
+  const averageTime = multiplicationAverageTenths(profile);
   learnerDialogTitle.textContent = {
     list: "Wer lernt gerade?",
     add: "Lernprofil hinzufügen",
@@ -537,6 +558,7 @@ function renderLearnerDialog(view = "list") {
         <h3 id="learner-stats-title">Einmaleins-Statistik</h3>
         <span>${practiced} ${practiced === 1 ? "Aufgabe" : "Aufgaben"} beantwortet</span>
       </div>
+      ${averageTime === null ? "" : `<p>Antwortzeit im Schnitt <strong>${formatMultiplicationAverage(averageTime)}</strong> · richtig im ersten Versuch ohne Hilfe</p>`}
       ${practiced ? `<p class="learner-dialog-note">Die letzten Erstversuche zählen. Richtige Antworten gehen auch mit ihrer Lösungszeit ein. Tauschaufgaben zählen zusammen.</p>
         <div class="learner-stat-columns">
           <div><h4>Hier hilft mehr Übung</h4>${renderStats(["difficult", "slow"], "Keine offenen Stolperstellen.")}</div>
@@ -3124,6 +3146,14 @@ function recordMultiplicationAttempt(key, correct, revealed = false) {
   stat.lastSeen = multiplicationAttemptCount(stats);
   stat.lastAnsweredAt = Date.now();
   const assisted = revealed || timer?.assisted === true;
+  if (correct && !assisted && ms !== null) {
+    const profile = activeLearner();
+    const startingAverages = activeLesson.multiplicationStartingAverages ||= new Map();
+    if (!startingAverages.has(profile.id)) startingAverages.set(profile.id, multiplicationAverageTenths(profile));
+    const timing = profile.multiplicationTiming ||= { count: 0, totalMs: 0 };
+    timing.count += 1;
+    timing.totalMs += ms;
+  }
   if (correct && !assisted && ms !== null && (stat.bestMs == null || ms < stat.bestMs)) {
     stat.bestMs = ms;
     const bestTime = lessonView.querySelector("#multiplication-best-time");
@@ -3350,6 +3380,10 @@ function finishLesson() {
   activeLesson.finished = true;
   lessonView.className = "lesson-view is-summary";
   const { topic, topicIndex, questions, correct } = activeLesson;
+  const profile = activeLearner();
+  const averageTime = isEinmaleins(topic) ? multiplicationAverageTenths(profile) : null;
+  const startingAverage = activeLesson.multiplicationStartingAverages?.get(profile.id);
+  const improvement = startingAverage == null || averageTime === null ? 0 : startingAverage - averageTime;
   progress.completed += 1;
   const currentCoinBalance = getCoinBalance();
   const coinBalance = currentCoinBalance === null ? null : currentCoinBalance + 1;
@@ -3392,6 +3426,11 @@ function finishLesson() {
       <div class="summary-coin-reward">+1 Münze für die Spiele!</div>
       <div class="summary-score"><strong>+${activeLesson.points || 0} ${activeLesson.points === 1 ? "Punkt" : "Punkte"} gesammelt!</strong><span>${progress.points} ${progress.points === 1 ? "Punkt" : "Punkte"} insgesamt</span></div>
       <p>Alle ${questions.length} Aufgaben bei „${topic.title}“ geschafft.</p>
+      ${averageTime === null ? "" : `<div class="summary-score">
+        <strong>Antwortzeit im Schnitt ${formatMultiplicationAverage(averageTime)}</strong>
+        ${improvement > 0 ? `<span>${formatMultiplicationAverage(improvement)} schneller als vor der Runde!</span>` : ""}
+        <span>Einmaleins · richtig im ersten Versuch ohne Hilfe</span>
+      </div>`}
       <div class="summary-actions">
         <button class="primary-button" id="repeat-lesson-button" type="button">Nochmal üben</button>
         <button class="secondary-button" id="finish-button" type="button">Zur Themenübersicht</button>
