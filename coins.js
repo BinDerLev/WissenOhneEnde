@@ -92,5 +92,13 @@
     return balance !== null && balance > 0;
   }
 
-  global.LernCoins = { readBalance, writeBalance, awardCoin, spendCoin, isUnlocked };
+  // Sperrt die Plattenschaft über den abgeleiteten Kompatibilitätsschlüssel,
+  // ohne den maßgeblichen Stand zu ändern; sein Fehler bleibt folgenlos.
+  function lockPlatform() {
+    try {
+      storage().setItem(UNLOCKED_KEY, "false");
+    } catch (error) {}
+  }
+
+  global.LernCoins = { readBalance, writeBalance, awardCoin, spendCoin, isUnlocked, lockPlatform };
 })(globalThis);

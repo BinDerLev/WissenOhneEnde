@@ -4,6 +4,7 @@
 (function (global) {
   "use strict";
 
+  let history = null;
   const STORAGE_KEY = "lernlabor-question-history-v1";
   const LIMIT = 256;
 
@@ -34,8 +35,9 @@
   }
 
   // Alte und fehlerhafte Historieneinträge werden beim Laden gefiltert.
+  // Der Verlauf liegt im Modul; die Ansicht liest ihn über historyFor.
   function loadHistory() {
-    const history = Object.create(null);
+    history = Object.create(null);
     try {
       const savedHistory = JSON.parse(storage().getItem(STORAGE_KEY) || "{}");
       if (savedHistory && typeof savedHistory === "object" && !Array.isArray(savedHistory)) {
@@ -46,8 +48,19 @@
       }
     } catch (error) {
       console.warn("Aufgabenhistorie konnte nicht geladen werden.", error);
+      history = Object.create(null);
     }
     return history;
+  }
+
+  // Verlauf und Vorrunde für Fach und Klassenstufe.
+  function loadedHistory() {
+    if (history === null) loadHistory();
+    return history;
+  }
+
+  function historyFor(subject, grade) {
+    return loadedHistory()[keyFor(subject, grade)] || [];
   }
 
   // Auswahl bevorzugt unbekannte und länger nicht gesehene Aufgaben; Aufgaben
@@ -98,15 +111,16 @@
     return result;
   }
 
-  // Zeigte Aufgaben zum Zeitpunkt des Rundenstarts merken. Schlägt das
-  // Speichern fehl, bleibt die laufende Übung und die Historie im Speicher nutzbar.
-  function remember(history, subject, grade, questions) {
+  // Zeigte Aufgaben zum Rundenstart merken. Schlägt das Speichern fehl, bleibt
+  // die laufende Übung und die Historie im Speicher nutzbar.
+  function remember(subject, grade, questions) {
+    const current = loadedHistory();
     const key = keyFor(subject, grade);
     const shown = questions.map(identity);
-    const updated = [...(history[key] || []).filter((value) => !shown.includes(value)), ...shown].slice(-LIMIT);
-    history[key] = updated;
+    const updated = [...(current[key] || []).filter((value) => !shown.includes(value)), ...shown].slice(-LIMIT);
+    current[key] = updated;
     try {
-      storage().setItem(STORAGE_KEY, JSON.stringify(history));
+      storage().setItem(STORAGE_KEY, JSON.stringify(current));
       return true;
     } catch (error) {
       return false;
@@ -115,6 +129,6 @@
 
   global.LernQuestions = {
     STORAGE_KEY, LIMIT,
-    identity, keyFor, loadHistory, remember, select, shuffled
+    identity, keyFor, loadHistory, historyFor, remember, select, shuffled
   };
 })(globalThis);
