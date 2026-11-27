@@ -539,11 +539,21 @@ if (document.readyState !== 'loading') {
 }
 
 const platformLockedNotice = document.getElementById('platformLockedNotice');
-const unlocked = localStorage.getItem('gamehub-lern-app-unlocked') === 'true';
-const playsLeft = Number(localStorage.getItem('gamehub-plays-left') || 0);
+// Ausgangspunkt für die Migration ist ein gültiger Wert aus plays-left,
+// sonst der Münzstand; beides wird über das gemeinsame Modul gelesen.
+const unlocked = LernCoins.isUnlocked();
+const playsLeft = LernCoins.readBalance();
+
+// Kompatibilitätsschlüssel dürfen ihre Fehler weder Behandlung noch
+// Navigation abbrechen.
+function safeSetItem(key, value) {
+    try {
+        localStorage.setItem(key, value);
+    } catch (error) {}
+}
 
 if (platformLockedNotice) {
-    if (unlocked && playsLeft > 0) {
+    if (unlocked && playsLeft !== null && playsLeft > 0) {
         platformLockedNotice.classList.add('hidden-platform');
         if (gamesGrid) {
             gamesGrid.style.opacity = '1';
@@ -551,13 +561,33 @@ if (platformLockedNotice) {
             gamesGrid.style.pointerEvents = 'auto';
         }
     } else {
-        localStorage.setItem('gamehub-lern-app-unlocked', 'false');
+        safeSetItem('gamehub-lern-app-unlocked', 'false');
         platformLockedNotice.classList.remove('hidden-platform');
         if (gamesGrid) {
             gamesGrid.style.opacity = '0.4';
             gamesGrid.style.filter = 'grayscale(0.6)';
             gamesGrid.style.pointerEvents = 'none';
         }
+    }
+}
+
+function handleGameLaunch(event, link) {
+    // Der Klick entscheidet anhand des Ergebnisses der aktuellen Abbuchung;
+    // der Stand wird erneut berechnet, weil er sich seit dem Rendern
+    // geändert haben kann.
+    const spendResult = LernCoins.spendCoin();
+    if (!spendResult.ok) {
+        event.preventDefault();
+        safeSetItem('gamehub-lern-app-unlocked', 'false');
+        window.location.href = 'Lern-App/index.html';
+        return;
+    }
+    recordGameLaunch(link.dataset.gameHref);
+    const remaining = LernCoins.readBalance();
+    if (remaining !== null && remaining <= 0) {
+        safeSetItem('gamehub-lern-app-unlocked', 'false');
+        safeSetItem('gamehub-lern-app-progress', JSON.stringify([]));
+        window.location.href = 'Lern-App/index.html';
     }
 }
 
@@ -572,18 +602,6 @@ allGameLinks.forEach(link => {
             window.location.href = 'Lern-App/index.html';
         });
     } else {
-        link.addEventListener('click', () => {
-            recordGameLaunch(link.dataset.gameHref);
-            const remaining = Number(localStorage.getItem('gamehub-plays-left') || 0);
-            if (remaining > 0) {
-                localStorage.setItem('gamehub-plays-left', String(remaining - 1));
-            }
-            if (Number(localStorage.getItem('gamehub-plays-left') || 0) <= 0) {
-                localStorage.setItem('gamehub-lern-app-unlocked', 'false');
-                localStorage.setItem('gamehub-coin-balance', '0');
-                localStorage.setItem('gamehub-lern-app-progress', JSON.stringify([]));
-                window.location.href = 'Lern-App/index.html';
-            }
-        });
+        link.addEventListener('click', (event) => handleGameLaunch(event, link));
     }
 });

@@ -255,8 +255,6 @@ const learnerDialog = document.querySelector("#learner-dialog");
 const learnerDialogBody = document.querySelector("#learner-dialog-body");
 const learnerStorageKey = "lernlabor-learners-v1";
 const learnerDialogTitle = document.querySelector("#learner-dialog-title");
-const multiplicationFluencyMs = 6000;
-const multiplicationWindow = 6;
 const multiplicationRatings = {
   difficult: { label: "Braucht Übung" },
   slow: { label: "Richtig, braucht Zeit" },
@@ -264,11 +262,6 @@ const multiplicationRatings = {
   secure: { label: "Sicher und zügig" },
   new: { label: "Noch nicht geübt" }
 };
-const multiplicationRoundMix = [
-  "warmup", "challenge", "practice", "explore", "review", "challenge", "explore", "practice",
-  "explore", "challenge", "review", "practice", "challenge", "explore", "basics", "review"
-];
-const multiplicationWeekMs = 7 * 24 * 60 * 60 * 1000;
 const multiplicationBestTimeFormat = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
 const multiplicationAverageTimeFormat = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const learnerData = loadLearners();
@@ -280,37 +273,7 @@ function loadLearners() {
       data.learners = data.learners.filter(item => item && typeof item.id === "string" && typeof item.name === "string" && item.stats && typeof item.stats === "object");
       for (const profile of data.learners) {
         if (profile.id === "learner-default" && profile.name === "Lerner 1") profile.name = "Mein Profil";
-        profile.stats = Object.fromEntries(Object.entries(profile.stats).filter(([key, stat]) =>
-          /^(?:[1-9]|10)×(?:[1-9]|10)$/.test(key) && Number.isSafeInteger(stat?.total) && stat.total > 0 &&
-          Number.isSafeInteger(stat.correct) && stat.correct >= 0 && stat.correct <= stat.total
-        ));
-        for (const stat of Object.values(profile.stats)) {
-          const recent = Array.isArray(stat.recent) ? stat.recent : [];
-          stat.recent = recent
-            .map(attempt => typeof attempt === "boolean" ? { correct: attempt, ms: null } : attempt)
-            .filter(attempt => typeof attempt?.correct === "boolean")
-            .slice(-multiplicationWindow)
-            .map(({ correct, ms, assisted }) => ({
-              correct, ms: Number.isFinite(ms) && ms >= 0 ? ms : null, assisted: assisted === true
-            }));
-          let bestMs = Number.isFinite(stat.bestMs) && stat.bestMs >= 0 ? stat.bestMs : Infinity;
-          for (const attempt of stat.recent) {
-            if (attempt.correct && !attempt.assisted && attempt.ms !== null) bestMs = Math.min(bestMs, attempt.ms);
-          }
-          stat.bestMs = Number.isFinite(bestMs) ? bestMs : null;
-        }
-        const timing = profile.multiplicationTiming;
-        if (!Number.isSafeInteger(timing?.count) || timing.count < 0 || !Number.isFinite(timing.totalMs) || timing.totalMs < 0) {
-          profile.multiplicationTiming = { count: 0, totalMs: 0 };
-          for (const stat of Object.values(profile.stats)) {
-            for (const attempt of stat.recent) {
-              if (attempt.correct && !attempt.assisted && attempt.ms !== null) {
-                profile.multiplicationTiming.count += 1;
-                profile.multiplicationTiming.totalMs += attempt.ms;
-              }
-            }
-          }
-        }
+        LernMultiplication.normalizeProfile(profile);
       }
       if (data.learners.length) return data;
     }
@@ -333,14 +296,13 @@ function saveLearners() {
     if (report) report.innerHTML = renderMultiplicationReport();
   }
 }
-function multiplicationKey(a, b) { return `${Math.min(a, b)}×${Math.max(a, b)}`; }
+function multiplicationKey(a, b) { return LernMultiplication.key(a, b); }
 function multiplicationStats() { return activeLearner().stats; }
 function formatMultiplicationBestTime(ms) {
   return Number.isFinite(ms) ? `${multiplicationBestTimeFormat.format(ms / 1000)} s` : "–";
 }
 function multiplicationAverageTenths(profile) {
-  const timing = profile.multiplicationTiming;
-  return timing?.count ? Math.round(timing.totalMs / timing.count / 100) : null;
+  return LernMultiplication.averageTenths(profile);
 }
 function formatMultiplicationAverage(tenths) {
   return `${multiplicationAverageTimeFormat.format(tenths / 10)} s`;
@@ -354,30 +316,7 @@ function exercisesForTopic(topic) {
 }
 
 function multiplicationAssessment(key, stat) {
-  if (!stat) return { level: "new", correct: 0, attempts: 0, medianMs: null, timedCount: 0 };
-
-  const recent = stat.recent || [];
-  const attempts = recent.length || stat.total;
-  const correct = recent.length ? recent.filter(attempt => attempt.correct && !attempt.assisted).length : stat.correct;
-  const times = recent
-    .filter(attempt => attempt.correct && !attempt.assisted && Number.isFinite(attempt.ms))
-    .map(attempt => attempt.ms)
-    .sort((a, b) => a - b);
-  const middle = Math.floor(times.length / 2);
-  const medianMs = !times.length ? null : times.length % 2 ? times[middle] : (times[middle - 1] + times[middle]) / 2;
-
-  const requiredTimedAnswers = key.split("×").some(factor => ["1", "5", "10"].includes(factor)) ? 1 : 3;
-  let level = "practicing";
-  if (correct / attempts < 0.7) {
-    level = "difficult";
-  } else if (correct / attempts >= 0.85 && times.length >= requiredTimedAnswers) {
-    level = medianMs <= multiplicationFluencyMs ? "secure" : "slow";
-  }
-  return { level, correct, attempts, medianMs, timedCount: times.length };
-}
-
-function multiplicationAttemptCount(stats) {
-  return Object.values(stats).reduce((sum, stat) => sum + stat.total, 0);
+  return LernMultiplication.assess(key, stat);
 }
 
 function multiplicationHint(a, b) {
@@ -396,79 +335,7 @@ function multiplicationHint(a, b) {
 }
 
 function selectMultiplicationQuestions(count, previousRound = new Set(), prefix = []) {
-  const stats = multiplicationStats();
-  const attemptCount = multiplicationAttemptCount(stats);
-  const now = Date.now();
-  const candidates = [];
-  const used = new Set(prefix.map(question => question.multiplicationKey));
-  for (let left = 1; left <= 10; left += 1) {
-    for (let right = left; right <= 10; right += 1) {
-      const key = multiplicationKey(left, right);
-      if (used.has(key)) continue;
-      const [a, b] = pickRandom([[left, right], [right, left]]);
-      const stat = stats[key];
-      const { level } = multiplicationAssessment(key, stat);
-      const lastAttempt = stat?.recent?.at(-1);
-      const needsRetry = lastAttempt?.correct === false || lastAttempt?.assisted === true;
-      const lastSeen = Number.isSafeInteger(stat?.lastSeen) && stat.lastSeen <= attemptCount ? stat.lastSeen : null;
-      const gap = lastSeen === null ? Infinity : attemptCount - lastSeen;
-      // Start with short gaps after a mistake and much longer gaps for secure facts.
-      const interval = needsRetry || level === "difficult" ? 4 : level === "secure" ? 32 : 8;
-      const due = gap >= interval || (level === "secure" && now - stat.lastAnsweredAt >= multiplicationWeekMs);
-      const basic = left === 1 || right === 10;
-      const challenge = !basic && left >= 6;
-      const easy = left === 2 || left === 5 || right === 5 || right <= 4;
-      const warmup = !needsRetry && (level === "secure" || (easy && level !== "difficult"));
-      candidates.push({
-        level, needsRetry, gap, due, basic, challenge, easy, warmup,
-        previous: previousRound.has(key),
-        question: {
-          multiplicationKey: key,
-          multiplicationWarmup: !basic && easy && warmup,
-          text: `Wie viel ist ${a} × ${b}?`,
-          answer: a * b,
-          hint: multiplicationHint(a, b),
-          solution: `${a} × ${b} = ${a * b}`
-        }
-      });
-    }
-  }
-  const available = shuffled(candidates);
-  const explore = item => item.level === "new";
-  const practice = item => !["new", "secure"].includes(item.level) || item.needsRetry;
-  const review = item => item.level === "secure" && !item.needsRetry;
-  const warmup = item => item.warmup;
-  const preferred = {
-    warmup: [warmup, review, explore, practice],
-    practice: [practice, explore, review],
-    review: [review, explore, practice],
-    explore: [explore, practice, review],
-    challenge: [practice, explore, review],
-    basics: [explore, practice, review]
-  };
-  const selected = [];
-  while (selected.length < count && available.length) {
-    const position = prefix.length + selected.length;
-    const role = multiplicationRoundMix[position % multiplicationRoundMix.length];
-    const sampleBasics = role === "basics" && available.some(item =>
-      item.basic && (item.level === "new" || item.needsRetry && item.gap + selected.length >= 4)
-    );
-    // Reserve slots for large factors even after those facts become familiar.
-    const rank = item => {
-      if (item.basic !== sampleBasics) return 200;
-      const difficulty = role === "challenge" && !item.challenge ? 110 : 0;
-      if (item.gap + selected.length < 4) return 100;
-      const category = preferred[role].findIndex(matches => matches(item));
-      if (sampleBasics && !explore(item) && !item.needsRetry) return 150;
-      if (item.level === "secure" && !item.due && !item.needsRetry) return difficulty + 50 + category;
-      const priority = (role === "practice" || role === "challenge") && item.needsRetry ? -4 : 0;
-      return difficulty + category * 10 + priority + (item.due ? 0 : 3) + (item.previous ? 2 : 0)
-        + (role === "warmup" && !item.easy ? 1 : 0);
-    };
-    available.sort((left, right) => rank(left) - rank(right) || right.gap - left.gap);
-    selected.push(available.shift().question);
-  }
-  return selected;
+  return LernMultiplication.selectQuestions(activeLearner(), count, { previousRound, prefix, now: Date.now(), random: Math.random });
 }
 
 function saveActiveProfile(id) {
@@ -477,14 +344,10 @@ function saveActiveProfile(id) {
   if (lessonView.hidden || !activeLesson || activeLesson.finished || !isEinmaleins(activeLesson.topic)) return;
 
   // Keep answered questions with the original profile, including pending retries.
-  const { questions, position, firstAttempts } = activeLesson;
-  const firstNew = position + (firstAttempts[position] === null ? 0 : 1);
-  if (firstNew === questions.length) return;
-  const replacement = selectMultiplicationQuestions(
-    questions.length - firstNew, activeLesson.previousRound, questions.slice(0, firstNew)
-  );
-  questions.splice(firstNew, questions.length - firstNew, ...replacement);
-  if (firstNew === position) renderLesson();
+  const replacement = LernMultiplication.replan(activeLearner(), activeLesson, { now: Date.now(), random: Math.random });
+  if (!replacement) return;
+  activeLesson.questions.splice(replacement.firstNew, activeLesson.questions.length - replacement.firstNew, ...replacement.questions);
+  if (replacement.firstNew === activeLesson.position) renderLesson();
 }
 function renderLearnerDialog(view = "list") {
   learnerDialog.scrollTop = 0;
@@ -656,8 +519,6 @@ const progress = {
   )
 };
 
-syncPlatformUnlock();
-
 let activeLesson = null;
 
 const questionHistoryStorageKey = "lernlabor-question-history-v1";
@@ -686,18 +547,14 @@ function questionHistoryKey() {
 }
 
 function rememberQuestions(questions) {
-  const key = questionHistoryKey();
-  const shown = questions.map(questionIdentity);
-  const newIdentities = new Set(shown);
-  questionHistory[key] = [...(questionHistory[key] || []).filter((identity) => !newIdentities.has(identity)), ...shown].slice(-questionHistoryLimit);
-  try {
-    localStorage.setItem(questionHistoryStorageKey, JSON.stringify(questionHistory));
-  } catch (error) {
+  if (!LernQuestions.remember(questionHistory, progress.subject, progress.grade, questions)) {
     reportStorageFailure("Die Aufgabenhistorie konnte nicht gespeichert werden. Nach einem Neuladen können sich Aufgaben früher wiederholen.");
   }
 }
 
-function persistProgress(coinBalance) {
+// Gewöhnliche Lernpunkte und Einstellungen werden unabhängig von
+// Münzbuchungen gespeichert. Münzen bucht nur das gemeinsame Münzmodul.
+function persistProgress() {
   let progressSaved = true;
   try {
     localStorage.setItem("mathekompass-progress", JSON.stringify(progress));
@@ -705,40 +562,7 @@ function persistProgress(coinBalance) {
     progressSaved = false;
     reportStorageFailure("Dein Lernfortschritt konnte nicht gespeichert werden. Deine Änderungen sind möglicherweise nur vorübergehend.");
   }
-  const platformSaved = syncPlatformUnlock(coinBalance);
-  if (progressSaved && platformSaved) {
-    clearStorageFailure();
-  }
-  return progressSaved && platformSaved;
-}
-
-function syncPlatformUnlock(coinBalance) {
-  const balance = coinBalance === undefined ? getCoinBalance() : coinBalance;
-  if (balance === null) {
-    return false;
-  }
-
-  const failedKeys = [];
-  [
-    ["gamehub-coin-balance", String(balance)],
-    ["gamehub-plays-left", String(balance)],
-    ["gamehub-lern-app-unlocked", String(balance > 0)]
-  ].forEach(([key, value]) => {
-    try {
-      localStorage.setItem(key, value);
-    } catch (error) {
-      failedKeys.push(key);
-    }
-  });
-
-  if (failedKeys.length) {
-    reportStorageFailure(`Münzen und Freischaltung konnten nicht vollständig gespeichert werden (${failedKeys.join(", ")}).`);
-    return false;
-  }
-  if (coinCount) {
-    coinCount.textContent = String(balance);
-  }
-  return true;
+  return progressSaved;
 }
 
 function topicProgressKey(subject, grade, index, topic) {
@@ -830,7 +654,7 @@ function renderMultiplicationReport() {
     </tr>`).join("");
   return `
     <p class="learner-dialog-note">Lernprofil <strong>${escapeHtml(profile.name)}</strong></p>
-    <p class="learner-dialog-note">Die App betrachtet bis zu sechs der jüngsten Erstversuche pro Malaufgabe. Für „Sicher und zügig“ müssen mindestens 85 % selbstständig richtig sein. Bei Aufgaben mit 1, 5 oder 10 reicht eine richtige Antwort mit gemessener Zeit. Bei den übrigen Aufgaben sind es mindestens drei. Der Median dieser Zeiten darf höchstens ${multiplicationFluencyMs / 1000} Sekunden betragen. Tauschaufgaben zählen zusammen. Pro Runde kommt höchstens eine Aufgabe mit 1 oder 10 vor.</p>
+    <p class="learner-dialog-note">Die App betrachtet bis zu sechs der jüngsten Erstversuche pro Malaufgabe. Für „Sicher und zügig“ müssen mindestens 85 % selbstständig richtig sein. Bei Aufgaben mit 1, 5 oder 10 reicht eine richtige Antwort mit gemessener Zeit. Bei den übrigen Aufgaben sind es mindestens drei. Der Median dieser Zeiten darf höchstens ${LernMultiplication.FLUENCY_MS / 1000} Sekunden betragen. Tauschaufgaben zählen zusammen. Pro Runde kommt höchstens eine Aufgabe mit 1 oder 10 vor.</p>
     <div class="report-table-wrap" tabindex="0" role="region" aria-label="Bewertungen der Einmaleins-Aufgaben">
       <table class="report-table">
         <thead><tr><th scope="col">Aufgabe</th><th scope="col">Bewertung</th><th scope="col">Erstversuche richtig</th><th scope="col">Lösungszeit bei richtigen Antworten</th><th scope="col">Bestzeit</th></tr></thead>
@@ -2704,42 +2528,13 @@ function questionIdentity(question) {
 
 function makeUniqueQuestions(topic, count, previousRound = new Set()) {
   if (isEinmaleins(topic)) return selectMultiplicationQuestions(count, previousRound);
-  const candidates = new Map();
-  // Größere Auswahl sammeln, damit bekannte Aufgaben nicht aus Zufall früh zurückkehren.
-  // Die Obergrenze verhindert Stillstand bei endlichen Pools oder konstanter Zufallsfolge.
-  for (let attempt = 0; attempt < count * 128 && candidates.size < Math.max(count * 16, 128); attempt += 1) {
-    const question = progress.subject === "english" ? makeEnglishQuestion(topic) : progress.subject === "german" ? makeGermanQuestion(topic) : makeQuestion(topic);
-    const identity = questionIdentity(question);
-    if (!candidates.has(identity)) candidates.set(identity, question);
-  }
-  const recent = new Map((questionHistory[questionHistoryKey()] || []).map((identity, index) => [identity, index + 1]));
-  // Unbekannte Aufgaben zuerst, danach die am längsten nicht gezeigten. Gleichstände mischen.
-  const ranked = shuffled([...candidates.values()])
-    .sort((left, right) => (recent.get(questionIdentity(left)) || 0) - (recent.get(questionIdentity(right)) || 0));
-  const fresh = ranked.filter(question => !previousRound.has(questionIdentity(question)));
-  const repeated = ranked.filter(question => previousRound.has(questionIdentity(question)));
-  if (!ranked.some(question => question.mathContext)) return [...fresh, ...repeated].slice(0, count);
-
-  // Erst neue Aufgaben wählen. Innerhalb jeder Gruppe Rechenarten und Situationen mischen.
-  const operations = new Set();
-  const contexts = new Set();
-  const selected = new Set();
-  for (const group of [fresh, repeated]) {
-    for (const question of group) {
-      if (!question.mathOperation || operations.has(question.mathOperation)) continue;
-      operations.add(question.mathOperation);
-      contexts.add(question.mathContext);
-      selected.add(question);
-    }
-    for (const question of group) {
-      if (contexts.has(question.mathContext)) continue;
-      contexts.add(question.mathContext);
-      selected.add(question);
-    }
-    for (const question of group) selected.add(question);
-    if (selected.size >= count) break;
-  }
-  return [...selected].slice(0, count);
+  return LernQuestions.select({
+    count,
+    previousRound,
+    history: questionHistory[questionHistoryKey()] || [],
+    random: Math.random,
+    generate: () => progress.subject === "english" ? makeEnglishQuestion(topic) : progress.subject === "german" ? makeGermanQuestion(topic) : makeQuestion(topic)
+  });
 }
 
 function buildErrorReport() {
@@ -3049,14 +2844,9 @@ function updateMultiplicationTimer() {
   const timer = activeLesson?.multiplicationTimer;
   if (!timer) return;
 
-  const running = !document.hidden && !lessonView.hidden && !learnerDialog?.open &&
+  const measured = !document.hidden && !lessonView.hidden && !learnerDialog?.open &&
     ["combined", "prompt", "answer"].includes(activeLesson.visiblePanel);
-  if (running && timer.since === null) {
-    timer.since = performance.now();
-  } else if (!running && timer.since !== null) {
-    timer.elapsed += performance.now() - timer.since;
-    timer.since = null;
-  }
+  LernMultiplication.syncTimer(timer, measured, performance.now());
 }
 
 document.addEventListener("visibilitychange", updateMultiplicationTimer);
@@ -3138,31 +2928,20 @@ function parseAnswer(value) {
 function recordMultiplicationAttempt(key, correct, revealed = false) {
   const timer = activeLesson.multiplicationTimer;
   const ms = !revealed && timer
-    ? Math.round(timer.elapsed + (timer.since === null ? 0 : performance.now() - timer.since))
+    ? LernMultiplication.measureTimer(timer, performance.now())
     : null;
-  activeLesson.multiplicationTimer = null;
-  const stats = multiplicationStats();
-  const stat = stats[key] ||= { correct: 0, total: 0 };
-  stat.total += 1;
-  if (correct) stat.correct += 1;
-  stat.lastSeen = multiplicationAttemptCount(stats);
-  stat.lastAnsweredAt = Date.now();
   const assisted = revealed || timer?.assisted === true;
-  if (correct && !assisted && ms !== null) {
-    const profile = activeLearner();
-    const startingAverages = activeLesson.multiplicationStartingAverages ||= new Map();
-    if (!startingAverages.has(profile.id)) startingAverages.set(profile.id, multiplicationAverageTenths(profile));
-    const timing = profile.multiplicationTiming ||= { count: 0, totalMs: 0 };
-    timing.count += 1;
-    timing.totalMs += ms;
-  }
-  if (correct && !assisted && ms !== null && (stat.bestMs == null || ms < stat.bestMs)) {
-    if (stat.bestMs != null) activeLesson.improvedBestTime = true;
-    stat.bestMs = ms;
+  const profile = activeLearner();
+  const startingAverages = activeLesson.multiplicationStartingAverages ||= new Map();
+  if (!startingAverages.has(profile.id)) startingAverages.set(profile.id, multiplicationAverageTenths(profile));
+  const outcome = LernMultiplication.recordAttempt(profile, key, { correct, assisted, ms }, Date.now());
+  // Nur eine erste oder verbesserte Bestzeit ergibt die Meldung; eine gleich
+  // schnelle oder langsamere Antwort lässt die Anzeige stabil.
+  if (outcome.best) {
+    if (outcome.best.kind === "improved") activeLesson.improvedBestTime = true;
     const bestTime = lessonView.querySelector("#multiplication-best-time");
-    if (bestTime) bestTime.textContent = `Neue Bestzeit: ${formatMultiplicationBestTime(ms)}`;
+    if (bestTime) bestTime.textContent = `Neue Bestzeit: ${formatMultiplicationBestTime(outcome.best.ms)}`;
   }
-  stat.recent = [...(stat.recent || []), { correct, ms, assisted }].slice(-multiplicationWindow);
   saveLearners();
 }
 
@@ -3365,13 +3144,10 @@ function nextQuestion() {
     return;
   }
   const { questions, firstAttempts, position, previousRound } = activeLesson;
-  if (questions[position].multiplicationKey && firstAttempts[position] === false && firstAttempts[position - 1] === false) {
-    const next = position + 1;
-    const easier = questions.findIndex((question, index) =>
-      index >= next && question.multiplicationWarmup && !previousRound.has(question.multiplicationKey)
-    );
-    if (easier > next) [questions[next], questions[easier]] = [questions[easier], questions[next]];
-  }
+  // Die fachliche Entscheidung über eine vorgezogene Aufwärmaufgabe trifft
+  // das Einmaleins-Modul; die Übungssteuerung setzt den Positionswechsel um.
+  const swapTo = LernMultiplication.pullForwardWarmup(questions, position, firstAttempts, previousRound);
+  if (swapTo !== null) [questions[position + 1], questions[swapTo]] = [questions[swapTo], questions[position + 1]];
   activeLesson.position += 1;
   activeLesson.resolved = false;
   renderLesson();
@@ -3391,8 +3167,6 @@ function finishLesson() {
   const season = month < 2 || month === 11 ? "winter" : month < 5 ? "spring" : month < 8 ? "summer" : "autumn";
   const seasonalSymbols = { winter: ["❄", "✦", "★"], spring: ["✿", "❀", "✦"], summer: ["☀", "✦", "✿"], autumn: ["🍂", "✦", "🍁"] };
   progress.completed += 1;
-  const currentCoinBalance = getCoinBalance();
-  const coinBalance = currentCoinBalance === null ? null : currentCoinBalance + 1;
   const key = topicProgressKey(progress.subject, progress.grade, topicIndex, topic);
   progress.topics[key] = (progress.topics[key] || 0) + 1;
   progress.sessions.push({
@@ -3404,7 +3178,17 @@ function finishLesson() {
     total: questions.length,
     completedAt: new Date().toISOString()
   });
-  persistProgress(coinBalance);
+  persistProgress();
+  // Eine fertiggestellte Lerneinheit vergibt genau eine Münze; erneutes
+  // Anzeigen oder Abspielen des Abschlusses bucht nicht erneut. Die
+  // Gutschrift erscheint nur bei erfolgreicher Buchung.
+  const award = LernCoins.awardCoin();
+  if (award.ok) {
+    if (coinCount) coinCount.textContent = String(award.balance);
+  } else {
+    reportStorageFailure("Die Münze für diese Einheit konnte nicht gespeichert werden. Sie ist möglicherweise nicht verfügbar.");
+  }
+  const coinReward = award.ok ? '<span class="completion-plus" aria-hidden="true">+1</span>' : "";
 
   dashboard.hidden = true;
   lessonView.hidden = false;
@@ -3425,12 +3209,12 @@ function finishLesson() {
           return `<span class="completion-spark" aria-hidden="true" style="--spark-x:${Math.cos(angle) * radius}px;--spark-y:${Math.sin(angle) * radius}px;--spark-delay:${index % 5 * 120}ms;--spark-color:${["#e9b550", "#80b9a3", "#91adca", "#d99b9e"][index % 4]}">${seasonalSymbols[season][index % 3]}</span>`;
         }).join("")}
         <button class="completion-coin" type="button" aria-label="Animation erneut abspielen">★</button>
-        <span class="completion-plus" aria-hidden="true">+1</span>
+        ${coinReward}
       </div>
       <p class="eyebrow">EINHEIT ABGESCHLOSSEN</p>
       <h2>Das hast du gut gemacht!</h2>
       <p>${message}</p>
-      <div class="summary-coin-reward">+1 Münze für die Spiele!</div>
+      ${award.ok ? '<div class="summary-coin-reward">+1 Münze für die Spiele!</div>' : ""}
       ${activeLesson.improvedBestTime ? '<div class="summary-record">✦ Neue Bestzeit! ✦</div>' : ""}
       </div>
       <div class="summary-details">
@@ -3551,14 +3335,13 @@ updateProfileButton();
 renderDashboard();
 
 function getCoinBalance() {
-  try {
-    const value = Number.parseInt(localStorage.getItem("gamehub-coin-balance") || "0", 10);
-    return Number.isFinite(value) && value >= 0 ? value : 0;
-  } catch (error) {
-    if (coinCount) {
-      coinCount.textContent = "—";
-    }
-    reportStorageFailure("Dein Münzestand konnte nicht aus dem Browserspeicher geladen werden. Die Münzen und Freischaltungen sind möglicherweise nicht verfügbar.");
-    return null;
+  // Der Stand ist unbekannt, wenn der maßgebliche Schlüssel nicht lesbar ist;
+  // dann zeigt die Ansicht keinen Ersatzwert an.
+  const balance = LernCoins.readBalance();
+  if (balance !== null) return balance;
+  if (coinCount) {
+    coinCount.textContent = "—";
   }
+  reportStorageFailure("Dein Münzestand konnte nicht aus dem Browserspeicher geladen werden. Die Münzen und Freischaltungen sind möglicherweise nicht verfügbar.");
+  return null;
 }

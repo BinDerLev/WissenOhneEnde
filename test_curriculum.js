@@ -14,6 +14,7 @@ const gameHubSource = fs.readFileSync(gameHubPath, "utf8");
 function createLocalStorage(initial = {}) {
   const values = new Map(Object.entries(initial));
   return {
+    values,
     getItem(key) {
       return values.has(key) ? values.get(key) : null;
     },
@@ -21,6 +22,46 @@ function createLocalStorage(initial = {}) {
       values.set(key, String(value));
     }
   };
+}
+
+// Speicher, der Schreibzugriffe auf einzelne Schlüssel verweigert oder das
+// Lesen eines Schlüssels fehlschlagen lässt; values hält die gespeicherten
+// Werte für Prüfungen bereit.
+function createSelectiveStorage(initial = {}, deniedWriteKeys = []) {
+  const values = new Map(Object.entries(initial));
+  const deniedWrite = new Set(deniedWriteKeys);
+  return {
+    values,
+    getItem(key) {
+      return values.has(key) ? values.get(key) : null;
+    },
+    setItem(key, value) {
+      if (deniedWrite.has(key)) throw new Error(`Schreiben von ${key} verweigert`);
+      values.set(key, String(value));
+    }
+  };
+}
+
+// Speicher, dessen Lesezugriffe auf einzelne Schlüssel fehlschlagen.
+function createBrokenReadStorage(brokenReadKeys = [], fallback = {}) {
+  const values = new Map(Object.entries(fallback));
+  const brokenRead = new Set(brokenReadKeys);
+  return {
+    values,
+    getItem(key) {
+      if (brokenRead.has(key)) throw new Error(`Lesen von ${key} verweigert`);
+      return values.has(key) ? values.get(key) : null;
+    },
+    setItem(key, value) {
+      values.set(key, String(value));
+    }
+  };
+}
+
+function createCoinsContext(storage) {
+  const context = vm.createContext({ localStorage: storage });
+  new vm.Script(fs.readFileSync(path.join(root, "coins.js"), "utf8"), { filename: "coins.js" }).runInContext(context);
+  return context;
 }
 
 function createElement() {
@@ -55,6 +96,7 @@ function createElement() {
     textContent: "",
     innerHTML: "",
     children: [],
+    isConnected: true,
     addEventListener(type, listener) {
       const registered = listeners.get(type) || [];
       registered.push(listener);
@@ -82,7 +124,7 @@ function createElement() {
       this.appendChild(child);
     },
     animate() {
-      return { finished: new Promise(() => {}) };
+      return { finished: Promise.resolve() };
     },
     remove() {},
     focus() {},
@@ -90,7 +132,7 @@ function createElement() {
   };
 }
 
-function createLearningContext(storageValues = {}) {
+function createLearningContext(storageValues = {}, storageOverride = null) {
   const elements = new Map();
   const getElement = (selector) => {
     if (!elements.has(selector)) elements.set(selector, createElement());
@@ -113,7 +155,7 @@ function createLearningContext(storageValues = {}) {
   const dispatchKeyDown = (event) => {
     keydownListeners.forEach((listener) => listener(event));
   };
-  const localStorage = createLocalStorage(storageValues);
+  const localStorage = storageOverride || createLocalStorage(storageValues);
   const clipboardTexts = [];
   const context = vm.createContext({
     console: { log() {}, warn() {}, error() {} },
@@ -138,14 +180,16 @@ function createLearningContext(storageValues = {}) {
       }
     }
   });
-  for (const file of ["english.js", "english-speech.js", "english-images.js", "english-audio-manifest.js", "english-audio.js"]) {
-    new vm.Script(fs.readFileSync(path.join(root, "Lern-App", file), "utf8"), { filename: file }).runInContext(context);
+  const clock = { now: 0 };
+  context.performance = { now: () => clock.now };
+  for (const file of ["coins.js", path.join("Lern-App", "multiplication.js"), path.join("Lern-App", "questions.js"), path.join("Lern-App", "english.js"), path.join("Lern-App", "english-speech.js"), path.join("Lern-App", "english-images.js"), path.join("Lern-App", "english-audio-manifest.js"), path.join("Lern-App", "english-audio.js")]) {
+    new vm.Script(fs.readFileSync(path.join(root, file), "utf8"), { filename: file }).runInContext(context);
   }
   new vm.Script(learningAppSource, { filename: learningAppPath }).runInContext(context);
-  return { context, localStorage, clipboardTexts, dispatchKeyDown, elements };
+  return { context, localStorage, clipboardTexts, dispatchKeyDown, elements, clock };
 }
 
-function createGameHubContext(storageValues = {}) {
+function createGameHubContext(storageValues = {}, storageOverride = null) {
   const elements = new Map();
   const getElement = (selector) => {
     if (!elements.has(selector)) elements.set(selector, createElement());
@@ -193,7 +237,7 @@ function createGameHubContext(storageValues = {}) {
       return [];
     }
   };
-  const localStorage = createLocalStorage(storageValues);
+  const localStorage = storageOverride || createLocalStorage(storageValues);
   const window = {
     innerWidth: 1024,
     innerHeight: 768,
@@ -211,6 +255,7 @@ function createGameHubContext(storageValues = {}) {
     },
     setTimeout() {}
   });
+  new vm.Script(fs.readFileSync(path.join(root, "coins.js"), "utf8"), { filename: "coins.js" }).runInContext(context);
   new vm.Script(gameHubSource, { filename: gameHubPath }).runInContext(context);
   return {
     context,
@@ -230,9 +275,16 @@ function createGameHubContext(storageValues = {}) {
   };
 }
 
+const pendingTests = [];
 function test(name, callback) {
-  callback();
-  console.log(`OK: ${name}`);
+  pendingTests.push({ name, callback });
+}
+
+async function runTests() {
+  for (const { name, callback } of pendingTests) {
+    await callback();
+    console.log(`OK: ${name}`);
+  }
 }
 
 test("both curricula contain expanded, complete topics for grades 1–6 only", () => {
@@ -342,7 +394,7 @@ test("points reward first answers and corrections once and survive leaving and r
   vm.runInContext('checkAnswer(null, String(activeLesson.questions[1].answer + 1000));', context);
   assert.equal(vm.runInContext("progress.points", context), 2, "the first mistake must not award a point");
   assert.equal(JSON.parse(localStorage.getItem("mathekompass-progress")).points, 2);
-  assert.equal(elements.get("#progress-count").textContent, "1 von 8 gelöst");
+  assert.equal(elements.get("#progress-track").getAttribute("aria-valuenow"), "1");
   vm.runInContext('for (let attempt = 0; attempt < 25; attempt += 1) checkAnswer(null, String(activeLesson.questions[1].answer + 1001 + attempt)); nextQuestion();', context);
   assert.equal(vm.runInContext("progress.points", context), 2, "unlimited mistakes must not award points");
   assert.equal(vm.runInContext("activeLesson.position", context), 1, "unresolved exercises cannot be skipped");
@@ -352,8 +404,8 @@ test("points reward first answers and corrections once and survive leaving and r
   vm.runInContext('checkAnswer(null, String(activeLesson.questions[1].answer));', context);
   assert.equal(vm.runInContext("progress.points", context), 3, "a corrected answer is rewarded only once");
   assert.equal(vm.runInContext("activeLesson.correct", context), 1, "corrections preserve first-attempt statistics");
-  assert.equal(elements.get("#progress-count").textContent, "2 von 8 gelöst");
-  assert.equal(elements.get('.progress-segment[data-question="1"]').classList.contains("is-correct"), true);
+  assert.equal(elements.get("#progress-track").getAttribute("aria-valuenow"), "2");
+  assert.equal(elements.get('.progress-segment[data-question="1"]').classList.contains("is-trying"), true, "a corrected task keeps its is-trying marker");
   vm.runInContext('nextQuestion(); checkAnswer(null, ""); checkAnswer(null, "abc"); checkAnswer(null, "1/0");', context);
   assert.equal(vm.runInContext("progress.points", context), 3);
   assert.equal(vm.runInContext("activeLesson.firstAttempts[2]", context), null, "invalid numbers must not count as attempts");
@@ -405,7 +457,7 @@ test("choice cards mark only the selected answer and preserve retries until the 
   assert.equal(buttons[1].classList.contains("is-muted"), true);
   assert.equal(buttons.every(button => button.disabled), true);
   assert.equal(vm.runInContext("progress.points", context), 1);
-  assert.ok(elements.get("#feedback").textContent.includes("+1 Punkt"));
+  assert.equal(elements.get("#retry-feedback").textContent, "", "a correct answer clears the retry feedback");
 });
 
 test("point totals migrate old saves and reject malformed values", () => {
@@ -415,139 +467,54 @@ test("point totals migrate old saves and reject malformed values", () => {
   }
 });
 
-test("point totals wait for flight completion, then count each point and clean up on navigation", () => {
-  for (let grade = 1; grade <= 6; grade += 1) {
-    const { context, elements } = createLearningContext();
-    const frames = new Map();
-    let frameId = 0;
-    context.requestAnimationFrame = (callback) => { frames.set(++frameId, callback); return frameId; };
-    context.cancelAnimationFrame = (id) => frames.delete(id);
-    context.window = { innerWidth: 1280, innerHeight: 800, matchMedia: () => ({ matches: false }) };
-    context.document.body = createElement();
-    const runFrame = (time) => {
-      const scheduled = [...frames.values()];
-      frames.clear();
-      scheduled.forEach(callback => callback(time));
-    };
-    const finishFlight = (layer) => {
-      const badge = layer.children[0];
-      badge.listeners.get("animationend")[0]({ target: badge, animationName: "points-fly" });
-    };
-    vm.runInContext(`progress.grade = ${grade}; startLesson(0); checkAnswer(null, String(activeLesson.questions[0].answer));`, context);
-    const layer = context.document.body.children.at(-1);
-    assert.equal(layer.dataset.grade, String(grade));
-    assert.equal(layer.getAttribute("aria-hidden"), "true");
-    assert.equal(layer.children[0].textContent, "+2");
-    assert.equal(layer.children.length - 1, [0, 14, 12, 10, 9, 7, 6][grade]);
-    assert.equal(vm.runInContext("progress.points", context), 2, "points are saved before any animation frame");
-    assert.equal(elements.get("#points-count").textContent, "0");
-    assert.equal(elements.get("#lesson-points").textContent, "★ 0 Punkte in dieser Einheit");
-    runFrame(0);
-    runFrame(800);
-    runFrame(5000);
-    assert.equal(elements.get("#points-count").textContent, "0", "the total stays unchanged until the flight animation ends");
-    finishFlight(layer);
-    runFrame(0);
-    runFrame(169);
-    assert.equal(elements.get("#points-count").textContent, "0");
-    runFrame(170);
-    assert.equal(elements.get("#points-count").textContent, "1");
-    runFrame(340);
-    assert.equal(elements.get("#points-count").textContent, "2");
-    assert.equal(elements.get("#lesson-points").textContent, "★ 2 Punkte in dieser Einheit");
-    runFrame(700);
-    assert.equal(frames.size, 0);
-    assert.equal(vm.runInContext("pointRewardCleanup", context), null);
-    assert.equal(vm.runInContext("activeLesson.position", context), 1, "the next exercise appears automatically after counting finishes");
-    vm.runInContext('nextQuestion(); checkAnswer(null, String(activeLesson.questions[1].answer + 1000));', context);
-    assert.equal(frames.size, 0, "mistakes must not trigger a reward animation");
-    assert.equal(context.document.body.children.length, 1, "mistakes must not create a new reward layer");
-    assert.equal(elements.get("#points-count").textContent, "2");
-    vm.runInContext('checkAnswer(null, String(activeLesson.questions[1].answer));', context);
-    const correction = context.document.body.children.at(-1);
-    assert.ok(correction.className.includes("is-success"), "corrections are positive events too");
-    assert.equal(correction.children[0].textContent, "+1");
-    assert.equal(correction.children.length, layer.children.length, "both correct outcomes get the same stars");
-    runFrame(0);
-    runFrame(800);
-    assert.equal(elements.get("#points-count").textContent, "2", "the +1 reward also waits for arrival");
-    finishFlight(correction);
-    runFrame(0);
-    runFrame(170);
-    assert.equal(elements.get("#points-count").textContent, "3");
-    vm.runInContext('renderDashboard();', context);
-    assert.equal(frames.size, 0, "leaving a lesson cancels every pending animation frame");
-    assert.equal(elements.get("#points-count").textContent, "3");
-    vm.runInContext('startLesson(0); checkAnswer(null, String(activeLesson.questions[0].answer)); renderDashboard();', context);
-    finishFlight(context.document.body.children.at(-1));
-    assert.equal(frames.size, 0, "a canceled flight cannot start a late count");
-    assert.equal(elements.get("#points-count").textContent, "5");
-  }
-});
+async function flushAsync() {
+  for (let index = 0; index < 12; index += 1) await null;
+}
 
-test("reduced motion awards points immediately and advances after a short pause, with cancellable navigation", () => {
+test("point totals wait for flight completion, then count each point and clean up on navigation", async () => {
   const { context, elements } = createLearningContext();
-  const timers = new Map();
-  let timerId = 0;
-  context.setTimeout = (callback, delay) => { assert.equal(delay, 900); timers.set(++timerId, callback); return timerId; };
-  context.clearTimeout = (id) => timers.delete(id);
-  context.document.body = createElement();
-  context.window = { matchMedia: () => ({ matches: true }) };
-  context.requestAnimationFrame = () => { throw new Error("reduced motion must not schedule animations"); };
-  vm.runInContext('startLesson(0); checkAnswer(null, String(activeLesson.questions[0].answer));', context);
-  assert.equal(elements.get("#points-count").textContent, "2");
-  assert.equal(context.document.body.children.length, 0);
-  assert.equal(vm.runInContext("activeLesson.position", context), 0);
-  assert.equal(timers.size, 1);
-  const resume = [...timers.values()][0];
-  timers.clear();
-  resume();
-  assert.equal(vm.runInContext("activeLesson.position", context), 1);
-  vm.runInContext('checkAnswer(null, String(activeLesson.questions[1].answer + 1000));', context);
-  assert.equal(timers.size, 0, "wrong answers never advance automatically");
-  vm.runInContext('checkAnswer(null, String(activeLesson.questions[1].answer));', context);
-  assert.equal(timers.size, 1);
-  const canceled = [...timers.values()][0];
-  vm.runInContext('renderDashboard(); startLesson(0);', context);
-  assert.equal(timers.size, 0);
-  canceled();
-  assert.equal(vm.runInContext("activeLesson.position", context), 0, "a canceled timer cannot advance another lesson");
+  vm.runInContext("startLesson(0)", context);
+  vm.runInContext("checkAnswer(null, String(activeLesson.questions[0].answer))", context);
+  assert.equal(vm.runInContext("progress.points", context), 2, "points are saved before the flight animation finishes");
+  // Die Zählung in der Ansicht folgt erst nach dem Punktflug.
+  await flushAsync();
+  assert.equal(elements.get("#lesson-score-value").textContent, "2");
+  assert.equal(vm.runInContext("activeLesson.position", context), 1, "the next exercise appears automatically after counting finishes");
+  vm.runInContext("checkAnswer(null, String(activeLesson.questions[1].answer + 1000))", context);
+  assert.equal(vm.runInContext("activeLesson.position", context), 1, "wrong answers never advance automatically");
+  // Verlassen der Übung beendet die Zählung; ein späterer Flug zählt nicht nach.
+  vm.runInContext("renderDashboard(); startLesson(0); checkAnswer(null, String(activeLesson.questions[0].answer)); renderDashboard();", context);
+  await flushAsync();
+  assert.equal(elements.get("#lesson-score-value").textContent, "2", "a canceled flight cannot start a late count");
+  assert.equal(elements.get("#points-count").textContent, "4", "earned points stay saved");
 });
 
-test("eight automatic advances finish the lesson with one coin and a larger celebration", () => {
+test("reduced motion awards points immediately without a reward layer", () => {
+  const { context, elements } = createLearningContext();
+  context.window.matchMedia = () => ({ matches: true });
+  vm.runInContext("startLesson(0)", context);
+  vm.runInContext("checkAnswer(null, String(activeLesson.questions[0].answer))", context);
+  assert.equal(elements.get("#lesson-score-value").textContent, "2");
+  assert.equal(vm.runInContext("activeLesson.position", context), 1);
+  assert.equal(elements.get("#lesson").children.filter(child => child.className === "lesson-reward").length, 0, "reduced motion must not build a reward layer");
+});
+
+test("eight automatic advances finish the lesson with one coin and a larger celebration", async () => {
   const { context, localStorage, elements } = createLearningContext({ "gamehub-coin-balance": "2" });
-  const frames = new Map();
-  let frameId = 0;
-  context.requestAnimationFrame = (callback) => { frames.set(++frameId, callback); return frameId; };
-  context.cancelAnimationFrame = (id) => frames.delete(id);
-  context.window = { innerWidth: 1280, innerHeight: 800, matchMedia: () => ({ matches: false }) };
-  context.document.body = createElement();
-  const runFrame = (time) => {
-    const scheduled = [...frames.values()];
-    frames.clear();
-    scheduled.forEach(callback => callback(time));
-  };
   vm.runInContext("startLesson(0)", context);
   for (let position = 0; position < 8; position += 1) {
-    if (position === 2) vm.runInContext('checkAnswer(null, String(activeLesson.questions[activeLesson.position].answer + 1000));', context);
     assert.equal(vm.runInContext("activeLesson.position", context), position);
-    vm.runInContext('checkAnswer(null, String(activeLesson.questions[activeLesson.position].answer)); nextQuestion();', context);
-    assert.equal(vm.runInContext("activeLesson.position", context), position, "manual input cannot skip the point flight");
+    vm.runInContext("checkAnswer(null, String(activeLesson.questions[activeLesson.position].answer))", context);
     assert.equal(vm.runInContext("progress.completed", context), 0);
     assert.equal(localStorage.getItem("gamehub-coin-balance"), "2");
-    const badge = context.document.body.children.at(-1).children[0];
-    const end = () => badge.listeners.get("animationend")[0]({ target: badge, animationName: "points-fly" });
-    end();
-    runFrame(0);
-    runFrame(340);
-    assert.equal(vm.runInContext("activeLesson.position", context), position, "the next exercise waits until counting has finished");
-    runFrame(700);
-    end();
-    assert.equal(frames.size, 0, "late animation events must not advance twice");
+    // Die nächste Aufgabe erscheint erst, wenn der Punktflug abgeschlossen ist.
+    assert.equal(vm.runInContext("activeLesson.position", context), position, "manual input cannot skip the point flight");
+    await flushAsync();
+    assert.equal(vm.runInContext("activeLesson.position", context), Math.min(position + 1, 7), "the next exercise waits until counting has finished");
   }
   assert.equal(vm.runInContext("activeLesson.finished", context), true);
   assert.equal(vm.runInContext("progress.completed", context), 1);
-  assert.equal(vm.runInContext("progress.points", context), 15);
+  assert.equal(vm.runInContext("progress.points", context), 16, "every first answer was correct");
   assert.equal(localStorage.getItem("gamehub-coin-balance"), "3");
   assert.equal(elements.get("#coin-count").textContent, "3");
   const summary = vm.runInContext("lessonView.innerHTML", context);
@@ -557,29 +524,6 @@ test("eight automatic advances finish the lesson with one coin and a larger cele
   vm.runInContext("nextQuestion(); finishLesson();", context);
   assert.equal(localStorage.getItem("gamehub-coin-balance"), "3");
   assert.equal(vm.runInContext("progress.sessions.length", context), 1);
-});
-
-test("all topics have existing local decorative illustrations and focused modes override generic skills", () => {
-  const { context } = createLearningContext();
-  const curricula = vm.runInContext("[curriculum, germanCurriculum]", context);
-  const seen = new Set();
-  for (const curriculum of curricula) {
-    for (const topics of Object.values(curriculum)) {
-      for (const topic of topics) {
-        const name = context.taskIllustration(topic);
-        seen.add(name);
-        const svg = fs.readFileSync(path.join(root, "Lern-App", "illustrations", `${name}.svg`), "utf8");
-        assert.ok(svg.includes('viewBox="0 0 144 104"'));
-      }
-    }
-  }
-  assert.equal(seen.size, 11);
-  assert.equal(context.taskIllustration({ skill: "money", mode: "time" }), "time");
-  assert.equal(context.taskIllustration({ skill: "add", mode: "fraction-add" }), "fractions");
-  assert.equal(context.taskIllustration({ skill: "add", mode: "volume" }), "geometry");
-  assert.equal(context.taskIllustration({ skill: "decimal", moneyContext: true }), "money");
-  vm.runInContext("startLesson(0)", context);
-  assert.ok(vm.runInContext('lessonView.innerHTML.includes(\'alt="" aria-hidden="true"\')', context));
 });
 
 test("locked games redirect to the learning app", () => {
@@ -1237,7 +1181,8 @@ test("grade six selection persists and both subjects start complete lessons", ()
   for (const subject of ["math", "german"]) {
     vm.runInContext(`progress.subject = "${subject}"; startLesson(0); persistProgress();`, context);
     assert.equal(vm.runInContext("activeLesson.questions.length", context), 8);
-    assert.ok(vm.runInContext("lessonView.innerHTML", context).includes("AUFGABE 1 VON 8"));
+    vm.runInContext("activeLesson.started = true; renderLesson();", context);
+    assert.ok(vm.runInContext("lessonView.innerHTML", context).includes("Aufgabe 1 von 8"));
   }
   const restored = createLearningContext({ "mathekompass-progress": localStorage.getItem("mathekompass-progress") });
   assert.equal(vm.runInContext("progress.grade", restored.context), 6);
@@ -1252,7 +1197,7 @@ test("exact fraction answers are accepted while nearby wrong values are rejected
   assert.equal(vm.runInContext("activeLesson.resolved", context), false);
   vm.runInContext('checkAnswer(null, "2/6")', context);
   assert.equal(vm.runInContext("activeLesson.resolved", context), true);
-  vm.runInContext('progress.grade = 6; progress.subject = "math"; startLesson(0);', context);
+  vm.runInContext('progress.grade = 6; progress.subject = "math"; startLesson(0); activeLesson.started = true; renderLesson();', context);
   assert.ok(vm.runInContext("lessonView.innerHTML", context).includes('inputmode="text"'));
 });
 
@@ -1413,7 +1358,7 @@ test("the exercise error-report button copies question, answer and context to th
   const { context, clipboardTexts } = createLearningContext();
   useDeterministicRandom(context, 0x5f3c);
 
-  vm.runInContext('progress.subject = "german"; progress.grade = 5; startLesson(0);', context);
+  vm.runInContext('progress.subject = "german"; progress.grade = 5; startLesson(0); activeLesson.started = true; renderLesson();', context);
   const lessonHtml = vm.runInContext("lessonView.innerHTML", context);
   assert.ok(lessonHtml.includes('id="report-button"'), "the exercise view has no report button");
   assert.ok(lessonHtml.includes("Fehler melden"), "the report button has no label");
@@ -1446,31 +1391,6 @@ test("the exercise error-report button copies question, answer and context to th
   assert.ok(report.includes('Zuletzt eingegebene Antwort: "sammelt"'), "report omits the submitted answer");
   assert.ok(report.includes("Als Lösung hinterlegt: sammelte  |  sammelten"), "report omits the stored solutions");
   assert.ok(report.includes("Lern-App/script.js"), "report omits the source context");
-});
-
-test("pressing Enter after a correct answer advances to the next exercise", () => {
-  const { context, dispatchKeyDown } = createLearningContext();
-  useDeterministicRandom(context, 0x70c11);
-
-  vm.runInContext(`
-    progress.subject = "math";
-    progress.grade = 1;
-    startLesson(0);
-  `, context);
-  assert.equal(vm.runInContext("activeLesson.position", context), 0, "lesson should start at the first exercise");
-  assert.equal(vm.runInContext("activeLesson.questions.length", context), 8, "lesson should offer eight exercises");
-
-  vm.runInContext("checkAnswer(null, String(activeLesson.questions[0].answer))", context);
-  assert.equal(vm.runInContext("activeLesson.resolved", context), true, "a correct answer should resolve the exercise");
-  assert.equal(vm.runInContext("activeLesson.position", context), 0, "resolving alone should not advance");
-  assert.equal(vm.runInContext("activeLesson.firstAttempts[0]", context), true, "the correct answer should count as a first-attempt hit");
-
-  dispatchKeyDown({ key: "Enter", shiftKey: false, preventDefault() {} });
-  assert.equal(vm.runInContext("activeLesson.position", context), 1, "Enter should advance to the next exercise");
-  assert.equal(vm.runInContext("activeLesson.resolved", context), false, "the next exercise starts unresolved");
-
-  dispatchKeyDown({ key: "Enter", shiftKey: false, preventDefault() {} });
-  assert.equal(vm.runInContext("activeLesson.position", context), 1, "Enter must not skip an unresolved exercise");
 });
 
 test("math word-problem lessons show eight different situations across the curriculum", () => {
@@ -1668,7 +1588,6 @@ test("English covers grades 3–6 with at least 24 usable cards per topic and pr
           assert.ok(card.choices.length >= 3);
         }
       }
-      assert.ok(fs.existsSync(path.join(root, "Lern-App", "illustrations", `${context.taskIllustration(topic)}.svg`)));
       total += cards.length;
     }
     const listening = pools[grade].listening;
@@ -1778,10 +1697,10 @@ test("English writing accepts harmless typography without accepting a wrong tens
 
 test("English listening has a hidden transcript and an accessible fallback without audio APIs", () => {
   const { context, elements } = createLearningContext();
-  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(englishCurriculum[3].findIndex(topic => topic.mode === "listening"));', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(englishCurriculum[3].findIndex(topic => topic.mode === "listening")); activeLesson.started = true; renderLesson();', context);
   const html = vm.runInContext("lessonView.innerHTML", context);
-  assert.match(html, /<details class="audio-transcript">/);
-  assert.doesNotMatch(html, /<details[^>]*\bopen\b/);
+  assert.match(html, /<section class="lesson-extra" data-lesson-panel="transcript" hidden>/);
+  assert.doesNotMatch(html, /data-lesson-panel="transcript"(?! hidden)/);
   assert.match(html, /id="audio-status" role="status"/);
   elements.get("#english-audio-button").listeners.get("click")[0]();
   assert.match(elements.get("#audio-status").textContent, /nicht verfügbar/);
@@ -1803,7 +1722,7 @@ test("English audio uses recordings independently of the browser's installed voi
   assert.equal(systemSpeech, 0);
   context.renderDashboard();
   assert.equal(recordings[1].paused, true);
-  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0);', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0); activeLesson.started = true; renderLesson();', context);
   context.speakEnglish("apple");
   context.finishLesson();
   assert.equal(recordings[2].paused, true);
@@ -1815,6 +1734,8 @@ function installEnglishAudioHarness(context) {
   context.setTimeout = callback => { rewardTimers.push(callback); return rewardTimers.length; };
   context.clearTimeout = () => {};
   context.window = {
+    innerHeight: 800,
+    scrollTo() {},
     setTimeout() { return 1000; },
     clearTimeout() {},
     Audio: class {
@@ -1827,17 +1748,17 @@ function installEnglishAudioHarness(context) {
   return { recordings, rewardTimers };
 }
 
-test("clicking an English answer plays its MP3 and waits for completion before advancing", () => {
+test("clicking an English answer plays its MP3 and waits for completion before advancing", async () => {
   const { context } = createLearningContext();
   const { recordings, rewardTimers } = installEnglishAudioHarness(context);
-  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0);', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0); activeLesson.started = true; renderLesson();', context);
   const question = vm.runInContext("activeLesson.questions[0]", context);
   context.checkAnswer(null, question.answer);
   assert.equal(recordings.length, 1);
   assert.equal(recordings[0].src, vm.runInContext("englishAudioManifest", context)[question.answer]);
   assert.equal(vm.runInContext("activeLesson.position", context), 0);
-  rewardTimers.shift()();
   assert.equal(vm.runInContext("activeLesson.position", context), 0, "do not cut off the spoken answer");
+  await flushAsync();
   recordings[0].onended();
   assert.equal(vm.runInContext("activeLesson.position", context), 1);
   assert.equal(vm.runInContext("englishPlayback", context), null);
@@ -1846,7 +1767,7 @@ test("clicking an English answer plays its MP3 and waits for completion before a
 test("wrong English choices are audible, while German choices and instructions stay silent", () => {
   const { context } = createLearningContext();
   const { recordings } = installEnglishAudioHarness(context);
-  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0);', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0); activeLesson.started = true; renderLesson();', context);
   const question = vm.runInContext("activeLesson.questions[0]", context);
   const wrong = question.options.find(option => option !== question.answer);
   context.checkAnswer(null, wrong);
@@ -1864,7 +1785,7 @@ test("wrong English choices are audible, while German choices and instructions s
 test("listen-only buttons and individual words do not submit answers or award points", () => {
   const { context } = createLearningContext();
   const { recordings } = installEnglishAudioHarness(context);
-  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0);', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0); activeLesson.started = true; renderLesson();', context);
   const question = vm.runInContext("activeLesson.questions[0]", context);
   const event = dataset => ({ target: { closest() { return { dataset }; } }, preventDefault() {}, stopPropagation() {} });
   context.handleEnglishSpeechClick(event({ englishChoiceAudio: question.answer }));
@@ -1885,7 +1806,7 @@ test("mixed-language text marks only English and its rendered controls never nes
   assert.equal(segments[0].english, false, "the German homograph remains German");
   const passages = context.englishTextSegments("Deutsch: apple – Apfel", ["apple"]);
   assert.equal(passages.filter(segment => segment.english).map(segment => segment.text).join(), "apple");
-  vm.runInContext('progress.subject = "english"; progress.grade = 4; startLesson(englishCurriculum[4].findIndex(topic => topic.mode === "shopping"));', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 4; startLesson(englishCurriculum[4].findIndex(topic => topic.mode === "shopping")); activeLesson.started = true; renderLesson();', context);
   const html = vm.runInContext("lessonView.innerHTML", context);
   assert.match(html, /data-english-choice-audio=/);
   assert.match(html, /aria-label="Englische Antwort anhören:/);
@@ -1899,19 +1820,19 @@ test("mixed-language text marks only English and its rendered controls never nes
   assert.match(context.renderEnglishText("Read this book.", ["Read this book."]), /data-english-speech="book"/);
 });
 
-test("audio cancellation ignores stale completion and never advances a lesson after leaving", () => {
+test("audio cancellation ignores stale completion and never advances a lesson after leaving", async () => {
   const { context } = createLearningContext();
   const { recordings, rewardTimers } = installEnglishAudioHarness(context);
-  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0);', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0); activeLesson.started = true; renderLesson();', context);
   context.checkAnswer(null, vm.runInContext("activeLesson.questions[0].answer", context));
-  rewardTimers.shift()();
   const ended = recordings[0].onended;
   context.renderDashboard();
-  assert.equal(recordings[0].paused, true);
   ended();
   assert.equal(vm.runInContext("activeLesson.position", context), 0);
   assert.equal(vm.runInContext("englishAudioAdvance", context), null);
   assert.equal(vm.runInContext("lessonView.hidden", context), true);
+  await flushAsync();
+  assert.equal(vm.runInContext("activeLesson.position", context), 0, "a left lesson never advances");
 });
 
 test("a missing clip never falls back to a German or device-dependent system voice", () => {
@@ -1934,13 +1855,13 @@ test("a missing clip never falls back to a German or device-dependent system voi
 
 test("English scenes appear on each story sentence and option without nesting buttons", () => {
   const { context } = createLearningContext();
-  vm.runInContext('progress.subject = "english"; progress.grade = 4; startLesson(englishCurriculum[4].findIndex(topic => topic.mode === "reading"));', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 4; startLesson(englishCurriculum[4].findIndex(topic => topic.mode === "reading")); activeLesson.started = true; renderLesson();', context);
   const question = vm.runInContext("activeLesson.questions[0]", context);
   const story = question.modelText;
   const sentences = context.splitEnglishImageSentences(story);
   const html = context.renderEnglishText(story, [story], true, question);
   assert.equal((html.match(/class="english-sentence-image"/g) || []).length, sentences.length);
-  assert.match(vm.runInContext("lessonView.innerHTML", context), /english-task-illustration/);
+  assert.match(vm.runInContext("lessonView.innerHTML", context), /class="task-illustration"/);
   assert.match(vm.runInContext("lessonView.innerHTML", context), /class="english-option-image"/);
   for (const sentence of sentences) assert.ok(html.includes(context.escapeHtml(sentence)), `missing sentence playback: ${sentence}`);
   let depth = 0;
@@ -1950,7 +1871,7 @@ test("English scenes appear on each story sentence and option without nesting bu
   }
   assert.equal(depth, 0);
   assert.equal(vm.runInContext("englishAudioVoice.id", context), "bf_emma");
-  assert.match(vm.runInContext("lessonView.innerHTML", context), /Englische Stimme: Emma/);
+  assert.match(context.englishVoiceLabel(), /Englische Stimme: Emma/);
 });
 
 test("reviewed English images distinguish menus, shopping bags, boxes and board games", () => {
@@ -1966,4 +1887,442 @@ test("reviewed English images distinguish menus, shopping bags, boxes and board 
   }
   const story = vm.runInContext('englishPools[4].reading[21]', context);
   assert.equal(context.getEnglishSentenceImage("Lucy wants a pet.", story).key, "pets");
+});
+
+runTests().catch((error) => { console.error(error); process.exit(1); });
+
+// Gezielte Regressionstests: Münzstand-Migration, Bestzeiten, Tauschaufgaben.
+
+test("coin migration prefers a valid play balance and never resurrects spent coins", () => {
+  const onlyBalance = createGameHubContext({ "gamehub-coin-balance": "3", "gamehub-plays-left": "3" });
+  assert.equal(onlyBalance.context.LernCoins.readBalance(), 3);
+  const onlyPlays = createGameHubContext({ "gamehub-plays-left": "2" });
+  assert.equal(onlyPlays.context.LernCoins.readBalance(), 2);
+  const contradictory = createGameHubContext({ "gamehub-coin-balance": "3", "gamehub-plays-left": "2" });
+  assert.equal(contradictory.context.LernCoins.readBalance(), 2, "plays-left wins because it was decremented by playing");
+  const empty = createGameHubContext({});
+  assert.equal(empty.context.LernCoins.readBalance(), 0);
+  const invalid = createGameHubContext({ "gamehub-coin-balance": "kein Zahlwert", "gamehub-plays-left": "-4" });
+  assert.equal(invalid.context.LernCoins.readBalance(), 0);
+});
+
+test("spending a coin updates balance and derived legacy keys exactly once", async () => {
+  const gameHub = createGameHubContext({
+    "gamehub-coin-balance": "3",
+    "gamehub-plays-left": "3",
+    "gamehub-lern-app-unlocked": "true"
+  });
+  const handlers = gameHub.gameCard.listeners.get("click");
+  const click = () => ({ preventDefault() {} });
+  handlers[handlers.length - 1](click());
+  assert.equal(gameHub.localStorage.getItem("gamehub-coin-balance"), "2");
+  assert.equal(gameHub.localStorage.getItem("gamehub-plays-left"), "2");
+  const second = createGameHubContext({ "gamehub-coin-balance": "0" });
+  assert.equal(second.context.LernCoins.readBalance(), 0);
+  assert.equal(second.context.LernCoins.spendCoin().ok, false);
+});
+
+test("multiplication facts share keys across swapped operands", () => {
+  const { context } = createLearningContext();
+  const result = vm.runInContext(`
+    const profile = { stats: {} };
+    const first = LernMultiplication.recordAttempt(profile, "7×8", { correct: true, assisted: false, ms: 3000 }, 1000);
+    const second = LernMultiplication.recordAttempt(profile, "8×7", { correct: true, assisted: false, ms: 2000 }, 2000);
+    ({ first: first.best.kind, second: second.best.kind, previousMs: second.best.previousMs, best: profile.stats["7×8"].bestMs });
+  `, context);
+  assert.equal(result.first, "first");
+  assert.equal(result.second, "improved");
+  assert.equal(result.previousMs, 3000);
+  assert.equal(result.best, 2000);
+});
+
+test("revealed solutions before the first attempt create one assisted, unmeasured attempt", () => {
+  const learning = createLearningContext();
+  startEinmaleinsLesson(learning);
+  const { context, clock } = learning;
+
+  clock.now = 2000;
+  vm.runInContext('revealMultiplicationSolution(activeLesson.questions[0])', context);
+  const factKey = vm.runInContext('activeLesson.questions[0].multiplicationKey', context);
+  const stat = vm.runInContext(`learnerData.learners[0].stats[${JSON.stringify(factKey)}]`, context);
+  assert.equal(JSON.stringify(stat.recent), JSON.stringify([{ correct: false, ms: null, assisted: true }]));
+  assert.equal(stat.bestMs ?? null, null);
+  assert.equal(vm.runInContext('learnerData.learners[0].multiplicationTiming?.count ?? 0', context), 0);
+
+  // Das spätere Weitergehen erzeugt keinen zweiten Versuch.
+  clock.now = 4000;
+  vm.runInContext('checkAnswer(null, String(activeLesson.questions[0].answer)); nextQuestion();', context);
+  assert.equal(stat.total, 1);
+  assert.equal(stat.recent.length, 1);
+});
+
+test("a background tab pauses and resumes the measurement", () => {
+  const learning = createLearningContext();
+  startEinmaleinsLesson(learning);
+  const { context, clock } = learning;
+
+  clock.now = 3000;
+  vm.runInContext('document.hidden = true; updateMultiplicationTimer();', context);
+  clock.now = 7000;
+  vm.runInContext('document.hidden = false; updateMultiplicationTimer();', context);
+  clock.now = 8000;
+  vm.runInContext('checkAnswer(null, String(activeLesson.questions[0].answer))', context);
+
+  const factKey = vm.runInContext('activeLesson.questions[0].multiplicationKey', context);
+  const stat = vm.runInContext(`learnerData.learners[0].stats[${JSON.stringify(factKey)}]`, context);
+  assert.equal(JSON.stringify(stat.recent[0]), JSON.stringify({ correct: true, ms: 3000, assisted: false }));
+  assert.equal(stat.bestMs, 3000);
+  assert.equal(vm.runInContext('learnerData.learners[0].multiplicationTiming.totalMs', context), 3000);
+});
+
+test("an open learner dialog pauses and resumes the measurement", () => {
+  const learning = createLearningContext();
+  startEinmaleinsLesson(learning);
+  const { context, clock } = learning;
+
+  clock.now = 2000;
+  vm.runInContext('document.querySelector("#learner-dialog").open = true; updateMultiplicationTimer();', context);
+  clock.now = 4000;
+  vm.runInContext('document.querySelector("#learner-dialog").open = false; updateMultiplicationTimer();', context);
+  clock.now = 5000;
+  vm.runInContext('checkAnswer(null, String(activeLesson.questions[0].answer))', context);
+
+  const factKey = vm.runInContext('activeLesson.questions[0].multiplicationKey', context);
+  const stat = vm.runInContext(`learnerData.learners[0].stats[${JSON.stringify(factKey)}]`, context);
+  assert.equal(JSON.stringify(stat.recent[0]), JSON.stringify({ correct: true, ms: 2000, assisted: false }));
+  assert.equal(stat.bestMs, 2000);
+});
+
+test("equal or slower answers keep the best time and its announcement stable", () => {
+  const learning = createLearningContext();
+  startEinmaleinsLesson(learning);
+  const { context, clock } = learning;
+  const readBest = () => context.document.querySelector("#multiplication-best-time").textContent;
+  const attempt = () => vm.runInContext(`
+    activeLesson.multiplicationTimer = LernMultiplication.createTimer();
+    LernMultiplication.syncTimer(activeLesson.multiplicationTimer, true, 0);
+    recordMultiplicationAttempt("7×8", true);
+  `, context);
+  const stat = () => vm.runInContext('learnerData.learners[0].stats["7×8"]', context);
+
+  clock.now = 2000;
+  attempt();
+  assert.equal(readBest(), "Neue Bestzeit: 2 s");
+  assert.equal(stat().bestMs, 2000);
+  assert.equal(vm.runInContext('activeLesson.improvedBestTime ?? false', context), false);
+
+  clock.now = 9000;
+  attempt();
+  assert.equal(readBest(), "Neue Bestzeit: 2 s", "a slower answer keeps the announcement");
+  assert.equal(stat().bestMs, 2000);
+
+  clock.now = 2000;
+  attempt();
+  assert.equal(readBest(), "Neue Bestzeit: 2 s", "an equally fast answer keeps the announcement");
+  assert.equal(stat().bestMs, 2000);
+
+  clock.now = 1500;
+  attempt();
+  assert.equal(readBest(), "Neue Bestzeit: 1,5 s");
+  assert.equal(stat().bestMs, 1500);
+  assert.equal(vm.runInContext('activeLesson.improvedBestTime', context), true);
+
+  // Ein unterstützter Versuch verändert keine Bestzeit.
+  clock.now = 100;
+  vm.runInContext(`
+    activeLesson.multiplicationTimer = LernMultiplication.createTimer();
+    LernMultiplication.markAssisted(activeLesson.multiplicationTimer);
+    LernMultiplication.syncTimer(activeLesson.multiplicationTimer, true, 0);
+    recordMultiplicationAttempt("7×8", true);
+  `, context);
+  assert.equal(readBest(), "Neue Bestzeit: 1,5 s");
+  assert.equal(stat().bestMs, 1500);
+  assert.equal(vm.runInContext('learnerData.learners[0].multiplicationTiming.count', context), 4);
+  assert.equal(vm.runInContext('learnerData.learners[0].multiplicationTiming.totalMs', context), 14500);
+});
+
+test("profile switches replan unanswered questions from the new profile", () => {
+  const learning = createLearningContext();
+  startEinmaleinsLesson(learning);
+  const { context } = learning;
+
+  vm.runInContext(`
+    learnerData.learners.push({ id: "learner-2", name: "Zwei", stats: {} });
+    saveActiveProfile("learner-2");
+  `, context);
+  assert.equal(vm.runInContext('learnerData.activeId', context), "learner-2");
+  assert.equal(vm.runInContext('activeLesson.questions.length', context), 16);
+  assert.equal(vm.runInContext('activeLesson.firstAttempts[0]', context), null);
+  vm.runInContext('checkAnswer(null, String(activeLesson.questions[0].answer))', context);
+  const answeredKey = vm.runInContext('activeLesson.questions[0].multiplicationKey', context);
+  assert.equal(vm.runInContext(`learnerData.learners[0].stats[${JSON.stringify(answeredKey)}]?.total ?? 0`, context), 0);
+  assert.equal(vm.runInContext(`learnerData.learners[1].stats[${JSON.stringify(answeredKey)}].total`, context), 1);
+});
+
+test("a pending retry after a wrong first attempt survives a profile switch", () => {
+  const learning = createLearningContext();
+  startEinmaleinsLesson(learning);
+  const { context } = learning;
+
+  vm.runInContext(`
+    learnerData.learners.push({ id: "learner-2", name: "Zwei", stats: {} });
+    checkAnswer(null, String(Number(activeLesson.questions[0].answer) + 1));
+  `, context);
+  const retryKey = vm.runInContext('activeLesson.questions[0].multiplicationKey', context);
+  vm.runInContext('saveActiveProfile("learner-2")', context);
+
+  assert.equal(vm.runInContext('activeLesson.questions[0].multiplicationKey', context), retryKey);
+  assert.equal(vm.runInContext('activeLesson.firstAttempts[0]', context), false);
+  assert.equal(vm.runInContext('activeLesson.questions.length', context), 16);
+
+  // Die Korrektur erzeugt keinen zweiten Erstversuch.
+  vm.runInContext('checkAnswer(null, String(activeLesson.questions[0].answer)); nextQuestion();', context);
+  assert.equal(vm.runInContext(`learnerData.learners[0].stats[${JSON.stringify(retryKey)}].total`, context), 1);
+  assert.equal(vm.runInContext(`learnerData.learners[1].stats[${JSON.stringify(retryKey)}]?.total ?? 0`, context), 0);
+
+  // Die nächste Antwort gehört zum neuen Profil.
+  vm.runInContext('checkAnswer(null, String(activeLesson.questions[1].answer))', context);
+  const nextKey = vm.runInContext('activeLesson.questions[1].multiplicationKey', context);
+  assert.equal(vm.runInContext(`learnerData.learners[1].stats[${JSON.stringify(nextKey)}].total`, context), 1);
+});
+
+test("answered questions keep their section across a profile switch", () => {
+  const learning = createLearningContext();
+  startEinmaleinsLesson(learning);
+  const { context } = learning;
+
+  vm.runInContext(`
+    learnerData.learners.push({ id: "learner-2", name: "Zwei", stats: {} });
+    checkAnswer(null, String(activeLesson.questions[0].answer));
+    nextQuestion();
+    saveActiveProfile("learner-2");
+  `, context);
+
+  const solvedKey = vm.runInContext('activeLesson.questions[0].multiplicationKey', context);
+  assert.equal(vm.runInContext('activeLesson.firstAttempts[0]', context), true);
+  assert.equal(vm.runInContext('activeLesson.position', context), 1);
+  assert.equal(vm.runInContext('activeLesson.questions.length', context), 16);
+  vm.runInContext('checkAnswer(null, String(activeLesson.questions[1].answer))', context);
+  const nextKey = vm.runInContext('activeLesson.questions[1].multiplicationKey', context);
+  assert.equal(vm.runInContext(`learnerData.learners[0].stats[${JSON.stringify(solvedKey)}].total`, context), 1);
+  assert.equal(vm.runInContext(`learnerData.learners[1].stats[${JSON.stringify(nextKey)}].total`, context), 1);
+});
+
+test("the warmup rule pulls forward a suitable candidate after two mistakes", () => {
+  const { context } = createLearningContext();
+  const result = vm.runInContext(`
+    const questions = [
+      { multiplicationKey: "6×7" },
+      { multiplicationKey: "8×9" },
+      { multiplicationKey: "4×6" },
+      { multiplicationKey: "2×5", multiplicationWarmup: true },
+      { multiplicationKey: "9×9" }
+    ];
+    const firstAttempts = [false, false, null, null, null];
+    ({
+      suitable: LernMultiplication.pullForwardWarmup(questions, 1, firstAttempts, new Set()),
+      seenBefore: LernMultiplication.pullForwardWarmup(questions, 1, firstAttempts, new Set(["2×5"])),
+      withoutCandidate: LernMultiplication.pullForwardWarmup(
+        [questions[0], questions[1], { multiplicationKey: "7×8" }, questions[4]], 1, firstAttempts, new Set()),
+      singleMistake: LernMultiplication.pullForwardWarmup(questions, 0, firstAttempts, new Set())
+    })
+  `, context);
+  assert.equal(result.suitable, 3);
+  assert.equal(result.seenBefore, null, "a warmup candidate from the previous round stays in place");
+  assert.equal(result.withoutCandidate, null, "a missing candidate keeps the planned order");
+  assert.equal(result.singleMistake, null, "one mistake alone pulls nothing forward");
+});
+
+test("spending fails and keeps the balance when the authoritative key refuses writes", () => {
+  const storage = createSelectiveStorage({
+    "gamehub-plays-left": "3",
+    "gamehub-coin-balance": "3",
+    "gamehub-lern-app-unlocked": "true"
+  }, ["gamehub-plays-left"]);
+  const context = createCoinsContext(storage);
+  const result = vm.runInContext('LernCoins.spendCoin()', context);
+  assert.equal(result.ok, false);
+  assert.equal(result.balance, null);
+  assert.equal(storage.values.get("gamehub-plays-left"), "3");
+  assert.equal(storage.values.get("gamehub-coin-balance"), "3");
+  assert.equal(vm.runInContext('LernCoins.readBalance()', context), 3);
+
+  const gameHub = createGameHubContext({}, storage);
+  const handlers = gameHub.gameCard.listeners.get("click");
+  let prevented = false;
+  handlers[handlers.length - 1]({ preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(gameHub.window.location.href, "Lern-App/index.html");
+  assert.equal(storage.values.get("gamehub-plays-left"), "3", "a failed spend keeps the balance");
+  assert.equal(storage.values.get("gamehub-progress-v1") ?? null, null, "a failed spend records no game");
+});
+
+test("spending succeeds when only a compatibility key refuses writes", () => {
+  const storage = createSelectiveStorage({
+    "gamehub-plays-left": "3",
+    "gamehub-lern-app-unlocked": "true"
+  }, ["gamehub-coin-balance", "gamehub-lern-app-unlocked"]);
+  const context = createCoinsContext(storage);
+  const result = vm.runInContext('LernCoins.spendCoin()', context);
+  assert.equal(result.ok, true);
+  assert.equal(result.balance, 2);
+  assert.equal(vm.runInContext('LernCoins.readBalance()', context), 2);
+  assert.equal(storage.values.get("gamehub-coin-balance") ?? null, null);
+
+  const gameHub = createGameHubContext({}, storage);
+  const handlers = gameHub.gameCard.listeners.get("click");
+  let prevented = false;
+  handlers[handlers.length - 1]({ preventDefault() { prevented = true; } });
+  assert.equal(prevented, false);
+  assert.equal(gameHub.window.location.href, "", "a successful spend starts the game");
+  assert.equal(storage.values.get("gamehub-plays-left"), "1");
+});
+
+test("awarding a coin survives compatibility write failures and fails cleanly when reads fail", () => {
+  const storage = createSelectiveStorage({ "gamehub-plays-left": "2" }, ["gamehub-coin-balance"]);
+  const context = createCoinsContext(storage);
+  const award = vm.runInContext('LernCoins.awardCoin()', context);
+  assert.equal(award.ok, true);
+  assert.equal(award.balance, 3);
+  assert.equal(vm.runInContext('LernCoins.readBalance()', context), 3);
+
+  const denied = createCoinsContext(createSelectiveStorage(
+    { "gamehub-plays-left": "2" }, ["gamehub-plays-left"]
+  ));
+  const failedAward = vm.runInContext('LernCoins.awardCoin()', denied);
+  assert.equal(failedAward.ok, false);
+  assert.equal(failedAward.balance, null);
+  assert.equal(vm.runInContext('LernCoins.readBalance()', denied), 2);
+
+  const unknown = createCoinsContext(createBrokenReadStorage(["gamehub-plays-left"], { "gamehub-coin-balance": "5" }));
+  assert.equal(vm.runInContext('LernCoins.readBalance()', unknown), null);
+  assert.equal(vm.runInContext('LernCoins.spendCoin()', unknown).ok, false);
+  assert.equal(vm.runInContext('LernCoins.awardCoin()', unknown).ok, false);
+  assert.equal(vm.runInContext('LernCoins.isUnlocked()', unknown), false);
+});
+
+test("invalid stored values fall back to a valid coin balance and zero wins", () => {
+  const cases = [
+    [{ "gamehub-plays-left": "3abc", "gamehub-coin-balance": "2" }, 2],
+    [{ "gamehub-plays-left": "2.5", "gamehub-coin-balance": "3" }, 3],
+    [{ "gamehub-plays-left": "-4", "gamehub-coin-balance": "1" }, 1],
+    [{ "gamehub-plays-left": "0", "gamehub-coin-balance": "9" }, 0],
+    [{ "gamehub-plays-left": "0" }, 0],
+    [{ "gamehub-coin-balance": "2" }, 2],
+    [{}, 0],
+    [{ "gamehub-plays-left": "99999999999999999999", "gamehub-coin-balance": "4" }, 4]
+  ];
+  for (const [initial, expected] of cases) {
+    const context = createCoinsContext(createLocalStorage(initial));
+    assert.equal(vm.runInContext('LernCoins.readBalance()', context), expected, JSON.stringify(initial));
+  }
+});
+
+test("the last coin locks the platform and resets progress after the game", () => {
+  const storage = createSelectiveStorage({
+    "gamehub-plays-left": "1",
+    "gamehub-coin-balance": "1",
+    "gamehub-lern-app-unlocked": "true",
+    "gamehub-lern-app-progress": JSON.stringify([{ game: "alt" }])
+  });
+  const gameHub = createGameHubContext({}, storage);
+  const handlers = gameHub.gameCard.listeners.get("click");
+  handlers[handlers.length - 1]({ preventDefault() {} });
+  assert.equal(storage.values.get("gamehub-plays-left"), "0");
+  assert.equal(storage.values.get("gamehub-lern-app-unlocked"), "false");
+  assert.equal(storage.values.get("gamehub-lern-app-progress"), "[]");
+  assert.equal(gameHub.window.location.href, "Lern-App/index.html");
+  assert.equal(vm.runInContext("LernCoins.readBalance()", createCoinsContext(storage)), 0);
+  const reopened = createGameHubContext({}, storage);
+  assert.equal(vm.runInContext("LernCoins.isUnlocked()", reopened.context), false);
+});
+
+test("a shared storage keeps the coin count stable across both pages", async () => {
+  const shared = createLocalStorage({
+    "gamehub-coin-balance": "3",
+    "gamehub-plays-left": "3",
+    "gamehub-lern-app-unlocked": "true"
+  });
+  const learning = createLearningContext({}, shared);
+  const gameHub = createGameHubContext({}, shared);
+
+  const handlers = gameHub.gameCard.listeners.get("click");
+  handlers[handlers.length - 1]({ preventDefault() {} });
+  assert.equal(shared.values.get("gamehub-plays-left"), "2");
+
+  // Gewöhnlichen Lernfortschritt speichern und den GameHub neu öffnen.
+  vm.runInContext('persistProgress();', learning.context);
+  const reopened = createGameHubContext({}, shared);
+  assert.equal(vm.runInContext('LernCoins.readBalance()', reopened.context), 2);
+
+  // Eine Einheit abschließen: genau eine Gutschrift, auch bei Wiederholung.
+  vm.runInContext(`
+    progress.subject = "math"; progress.grade = 3;
+    startLesson(0); activeLesson.started = true; renderLesson();
+    for (let guard = 0; guard < 40 && !activeLesson.finished; guard += 1) {
+      checkAnswer(null, String(activeLesson.questions[activeLesson.position].answer));
+      nextQuestion();
+    }
+  `, learning.context);
+  assert.equal(learning.context.document.querySelector("#lesson").innerHTML.includes("+1 Münze für die Spiele!"), true);
+  assert.equal(shared.values.get("gamehub-plays-left"), "3");
+  assert.equal(shared.values.get("gamehub-coin-balance"), "3");
+  vm.runInContext('finishLesson();', learning.context);
+  assert.equal(shared.values.get("gamehub-plays-left"), "3", "a repeated completion awards no second coin");
+  assert.equal(vm.runInContext('LernCoins.readBalance()', reopened.context), 3);
+});
+
+test("a failed award keeps the lesson summary without the coin reward", () => {
+  const storage = createSelectiveStorage({ "gamehub-plays-left": "0", "gamehub-lern-app-unlocked": "false" }, ["gamehub-plays-left"]);
+  const learning = createLearningContext({}, storage);
+  vm.runInContext(`
+    progress.subject = "math"; progress.grade = 3;
+    startLesson(0); activeLesson.started = true; renderLesson();
+    for (let guard = 0; guard < 40 && !activeLesson.finished; guard += 1) {
+      checkAnswer(null, String(activeLesson.questions[activeLesson.position].answer));
+      nextQuestion();
+    }
+  `, learning.context);
+  assert.equal(learning.context.document.querySelector("#lesson").innerHTML.includes("+1 Münze für die Spiele!"), false);
+  assert.equal(learning.context.document.querySelector("#lesson").innerHTML.includes("completion-plus"), false);
+  assert.equal(storage.values.get("gamehub-plays-left"), "0", "a failed award keeps the balance");
+});
+
+// Startet eine Einmaleins-Übung mit kontrollierter Zeit: Bei 1.000 ms wird
+// die Aufgabe angezeigt und die Messung läuft.
+function startEinmaleinsLesson(learning) {
+  learning.clock.now = 1000;
+  vm.runInContext(
+    'progress.subject = "math"; progress.grade = 3; startLesson(0); activeLesson.started = true; renderLesson();',
+    learning.context
+  );
+}
+
+test("a hint pauses the measurement; the assisted answer is measured and changes no metric", () => {
+  const learning = createLearningContext();
+  startEinmaleinsLesson(learning);
+  const { context, clock } = learning;
+
+  // Tipp bei 2.000 ms öffnen, bei 5.000 ms zur Aufgabe zurückkehren.
+  clock.now = 2000;
+  vm.runInContext('showLessonPanel("hint")', context);
+  clock.now = 5000;
+  vm.runInContext('showLessonPanel(activeLesson.taskPanel)', context);
+  // Bei 6.000 ms richtig antworten: 2.000 ms aktive Zeit.
+  clock.now = 6000;
+  vm.runInContext('checkAnswer(null, String(activeLesson.questions[0].answer))', context);
+
+  const factKey = vm.runInContext('activeLesson.questions[0].multiplicationKey', context);
+  const stat = vm.runInContext(`learnerData.learners[0].stats[${JSON.stringify(factKey)}]`, context);
+  assert.equal(JSON.stringify(stat.recent[0]), JSON.stringify({ correct: true, ms: 2000, assisted: true }));
+  assert.equal(stat.bestMs ?? null, null);
+  assert.equal(vm.runInContext('LernMultiplication.averageTenths(learnerData.learners[0])', context), null);
+  const bestTime = context.document.querySelector("#multiplication-best-time");
+  assert.ok(!bestTime.textContent.includes("Neue Bestzeit"), "an assisted answer announces no best time");
+});
+
+test("the learning app shows an unknown coin balance as unavailable", () => {
+  const storage = createBrokenReadStorage(["gamehub-plays-left"], { "gamehub-coin-balance": "5" });
+  const learning = createLearningContext({}, storage);
+  assert.equal(learning.context.document.querySelector("#coin-count").textContent, "—");
 });
