@@ -482,7 +482,17 @@ const hamburger = document.querySelector('.hamburger');
 const navMenu = document.querySelector('.nav-menu');
 if (hamburger) {
     hamburger.addEventListener('click', () => {
-        navMenu.style.display = navMenu.style.display === 'flex' ? 'none' : 'flex';
+        const open = hamburger.getAttribute('aria-expanded') !== 'true';
+        hamburger.setAttribute('aria-expanded', String(open));
+        hamburger.setAttribute('aria-label', open ? 'Menü schließen' : 'Menü öffnen');
+        navMenu.classList.toggle('is-open', open);
+    });
+    navMenu.addEventListener('click', (event) => {
+        if (event.target.closest('a')) {
+            navMenu.classList.remove('is-open');
+            hamburger.setAttribute('aria-expanded', 'false');
+            hamburger.setAttribute('aria-label', 'Menü öffnen');
+        }
     });
 }
 // Intersection Observer for animations
@@ -520,14 +530,6 @@ if (hero) {
 gameCards.forEach(card => {
     card.style.willChange = 'transform, opacity';
 });
-// Mobile menu close on link click
-if (navMenu) {
-    document.querySelectorAll('.nav-link').forEach(link => {
-        link.addEventListener('click', () => {
-            navMenu.style.display = 'none';
-        });
-    });
-}
 if (document.readyState !== 'loading') {
     document.body.style.opacity = '1';
 } else {

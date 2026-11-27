@@ -108,8 +108,14 @@ body {
 .hamburger {
     display: none;
     flex-direction: column;
+    justify-content: center;
     gap: 5px;
     cursor: pointer;
+    border: 0;
+    background: transparent;
+    padding: 10px;
+    min-width: 44px;
+    min-height: 44px;
 }
 
 .hamburger span {
@@ -693,6 +699,24 @@ body {
 
     .nav-menu {
         display: none;
+        position: absolute;
+        top: 100%;
+        left: 0;
+        right: 0;
+        flex-direction: column;
+        gap: 0;
+        padding: 8px 20px 14px;
+        background: #fffefa;
+        border-bottom: 1px solid var(--line);
+        box-shadow: 0 12px 20px rgba(53, 59, 48, 0.08);
+    }
+
+    .nav-menu.is-open {
+        display: flex;
+    }
+
+    .nav-link {
+        width: 100%;
     }
 
     .hero {
