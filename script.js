@@ -539,10 +539,6 @@ if (document.readyState !== 'loading') {
 }
 
 const platformLockedNotice = document.getElementById('platformLockedNotice');
-// Ausgangspunkt für die Migration ist ein gültiger Wert aus plays-left,
-// sonst der Münzstand; beides wird über das gemeinsame Modul gelesen.
-const unlocked = LernCoins.isUnlocked();
-const playsLeft = LernCoins.readBalance();
 
 // Kompatibilitätsschlüssel dürfen ihre Fehler weder Behandlung noch
 // Navigation abbrechen.
@@ -552,8 +548,12 @@ function safeSetItem(key, value) {
     } catch (error) {}
 }
 
-if (platformLockedNotice) {
-    if (unlocked && playsLeft !== null && playsLeft > 0) {
+// Anzeige und Sperre folgen stets dem Stand aus dem gemeinsamen Modul,
+// damit Laden, Spielstart und spätere Aktualisierungen dieselbe
+// Entscheidung treffen.
+function refreshPlatformLock() {
+    if (!platformLockedNotice) return;
+    if (LernCoins.isUnlocked()) {
         platformLockedNotice.classList.add('hidden-platform');
         if (gamesGrid) {
             gamesGrid.style.opacity = '1';
@@ -570,6 +570,11 @@ if (platformLockedNotice) {
         }
     }
 }
+refreshPlatformLock();
+// Eine Gutschrift in einem anderen Tab feuert storage in diesem Tab;
+// focus sichert Browser ab, die das Ereignis beim Zurückkehren melden.
+window.addEventListener('storage', refreshPlatformLock);
+window.addEventListener('focus', refreshPlatformLock);
 
 function handleGameLaunch(event, link) {
     // Der Klick entscheidet anhand des Ergebnisses der aktuellen Abbuchung;
@@ -585,11 +590,10 @@ function handleGameLaunch(event, link) {
     recordGameLaunch(link.dataset.gameHref);
     const remaining = LernCoins.readBalance();
     if (remaining !== null && remaining <= 0) {
-        // Die Weiterleitung bei der letzten Münze ist abgesichert; die
-        // Standardnavigation zum Spiel darf nicht daneben laufen.
-        event.preventDefault();
+        // Auch die letzte Münze öffnet das Spiel. Der Lernfortschritt wird
+        // zurückgesetzt, damit die Lern-App wieder Münzen vergibt; die
+        // Sperre setzt der nächste GameHub-Aufruf.
         safeSetItem('gamehub-lern-app-progress', JSON.stringify([]));
-        window.location.href = 'Lern-App/index.html';
     }
 }
 

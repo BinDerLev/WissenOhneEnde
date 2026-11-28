@@ -203,6 +203,7 @@ function createGameHubContext(storageValues = {}, storageOverride = null) {
   const recentList = createElement();
   const achievementList = createElement();
   const documentListeners = new Map();
+  const windowListeners = new Map();
   const gameCard = createElement();
   gameCard.dataset.gameHref = "gefangen_unter_wasser/index.html";
   const cardContainer = createElement();
@@ -251,7 +252,11 @@ function createGameHubContext(storageValues = {}, storageOverride = null) {
     innerWidth: 1024,
     innerHeight: 768,
     location: { href: "" },
-    addEventListener() {}
+    addEventListener(type, listener) {
+      const registered = windowListeners.get(type) || [];
+      registered.push(listener);
+      windowListeners.set(type, registered);
+    }
   };
   const context = vm.createContext({
     console: { log() {}, warn() {}, error() {} },
@@ -281,7 +286,8 @@ function createGameHubContext(storageValues = {}, storageOverride = null) {
     localStorage,
     platformNotice,
     window,
-    documentListeners
+    documentListeners,
+    windowListeners
   };
 }
 
@@ -290,6 +296,13 @@ function createGameHubContext(storageValues = {}, storageOverride = null) {
 function clickGameLink(gameHub, link, event = {}) {
   for (const listener of gameHub.documentListeners.get("click") || []) {
     listener({ preventDefault() {}, target: link, ...event });
+  }
+}
+
+// Löst ein Fensterereignis wie storage oder focus im GameHub-Kontext aus.
+function dispatchWindowEvent(gameHub, type, event = {}) {
+  for (const listener of gameHub.windowListeners.get(type) || []) {
+    listener(event);
   }
 }
 
@@ -566,7 +579,7 @@ test("the public GameHub no longer exposes the guest unlock bypass", () => {
   assert.doesNotMatch(gameHubSource, /guestUnlockButton|lokaler Testzugang/);
 });
 
-test("playing a game consumes one play and locks the platform at zero", () => {
+test("playing a game consumes one play and opens the game with the last coin", () => {
   const firstPlay = createGameHubContext({
     "gamehub-lern-app-unlocked": "true",
     "gamehub-plays-left": "2"
@@ -583,7 +596,7 @@ test("playing a game consumes one play and locks the platform at zero", () => {
   assert.equal(finalPlay.localStorage.getItem("gamehub-plays-left"), "0");
   assert.equal(finalPlay.localStorage.getItem("gamehub-lern-app-unlocked"), "false");
   assert.equal(finalPlay.localStorage.getItem("gamehub-coin-balance"), "0");
-  assert.equal(finalPlay.window.location.href, "Lern-App/index.html");
+  assert.equal(finalPlay.window.location.href, "", "the last coin opens the game instead of redirecting");
 });
 
 test("playing a game records progress and updates recent games and achievements", () => {
@@ -1948,15 +1961,19 @@ test("a newly rendered recent-game link goes through the same start decision", (
   clickGameLink(gameHub, recentLink);
   assert.equal(gameHub.localStorage.getItem("gamehub-plays-left"), "0");
   assert.equal(gameHub.localStorage.getItem("gamehub-lern-app-unlocked"), "false");
-  assert.equal(gameHub.window.location.href, "Lern-App/index.html");
+  assert.equal(gameHub.window.location.href, "", "the game opens with the last coin");
   assert.equal(JSON.parse(gameHub.localStorage.getItem("gamehub-progress-v1")).totalPlays, 1);
 });
 
 test("a click after an interim credit starts the game", () => {
   const gameHub = createGameHubContext({ "gamehub-plays-left": "0" });
+  assert.equal(gameHub.gamesGrid.style.pointerEvents, "none", "the hub starts locked at zero coins");
   const recentLink = createElement();
   recentLink.dataset.gameHref = "snake_game/index.html";
   gameHub.localStorage.setItem("gamehub-plays-left", "2");
+  dispatchWindowEvent(gameHub, "storage");
+  assert.equal(gameHub.gamesGrid.style.pointerEvents, "auto", "the credit lifts the lock without a reload");
+  assert.equal(gameHub.platformNotice.classList.contains("hidden-platform"), true);
   clickGameLink(gameHub, recentLink);
   assert.equal(gameHub.localStorage.getItem("gamehub-plays-left"), "1");
   assert.equal(gameHub.window.location.href, "", "no redirect for a credited click");
@@ -2295,7 +2312,7 @@ test("invalid stored values fall back to a valid coin balance and zero wins", ()
   }
 });
 
-test("the last coin locks the platform and resets progress after the game", () => {
+test("the last coin opens the game and resets progress for re-earning", () => {
   const storage = createSelectiveStorage({
     "gamehub-plays-left": "1",
     "gamehub-coin-balance": "1",
@@ -2307,10 +2324,11 @@ test("the last coin locks the platform and resets progress after the game", () =
   assert.equal(storage.values.get("gamehub-plays-left"), "0");
   assert.equal(storage.values.get("gamehub-lern-app-unlocked"), "false");
   assert.equal(storage.values.get("gamehub-lern-app-progress"), "[]");
-  assert.equal(gameHub.window.location.href, "Lern-App/index.html");
+  assert.equal(gameHub.window.location.href, "", "the game opens instead of redirecting");
   assert.equal(vm.runInContext("LernCoins.readBalance()", createCoinsContext(storage)), 0);
   const reopened = createGameHubContext({}, storage);
   assert.equal(vm.runInContext("LernCoins.isUnlocked()", reopened.context), false);
+  assert.equal(reopened.gamesGrid.style.pointerEvents, "none", "the reopened hub is locked at zero coins");
 });
 
 test("a shared storage keeps the coin count stable across both pages", async () => {
