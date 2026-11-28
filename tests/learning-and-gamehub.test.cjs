@@ -3,10 +3,10 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 
-const root = __dirname;
+const root = path.join(__dirname, "..");
 const learningAppPath = path.join(root, "Lern-App", "script.js");
 const learningAppHtmlPath = path.join(root, "Lern-App", "index.html");
-const gameHubPath = path.join(root, "script.js");
+const gameHubPath = path.join(root, "gamehub", "script.js");
 const learningAppSource = fs.readFileSync(learningAppPath, "utf8");
 const learningAppHtml = fs.readFileSync(learningAppHtmlPath, "utf8");
 const gameHubSource = fs.readFileSync(gameHubPath, "utf8");
@@ -60,7 +60,7 @@ function createBrokenReadStorage(brokenReadKeys = [], fallback = {}) {
 
 function createCoinsContext(storage) {
   const context = vm.createContext({ localStorage: storage });
-  new vm.Script(fs.readFileSync(path.join(root, "coins.js"), "utf8"), { filename: "coins.js" }).runInContext(context);
+  new vm.Script(fs.readFileSync(path.join(root, "shared", "coins.js"), "utf8"), { filename: "coins.js" }).runInContext(context);
   return context;
 }
 
@@ -185,7 +185,7 @@ function createLearningContext(storageValues = {}, storageOverride = null) {
   });
   const clock = { now: 0 };
   context.performance = { now: () => clock.now };
-  for (const file of ["coins.js", path.join("Lern-App", "multiplication.js"), path.join("Lern-App", "questions.js"), path.join("Lern-App", "english.js"), path.join("Lern-App", "english-speech.js"), path.join("Lern-App", "english-images.js"), path.join("Lern-App", "english-audio-manifest.js"), path.join("Lern-App", "english-audio.js")]) {
+  for (const file of ["shared/coins.js", path.join("Lern-App", "multiplication.js"), path.join("Lern-App", "questions.js"), path.join("Lern-App", "english.js"), path.join("Lern-App", "english-speech.js"), path.join("Lern-App", "english-images.js"), path.join("Lern-App", "english-audio-manifest.js"), path.join("Lern-App", "english-audio.js")]) {
     new vm.Script(fs.readFileSync(path.join(root, file), "utf8"), { filename: file }).runInContext(context);
   }
   new vm.Script(learningAppSource, { filename: learningAppPath }).runInContext(context);
@@ -205,11 +205,11 @@ function createGameHubContext(storageValues = {}, storageOverride = null) {
   const documentListeners = new Map();
   const windowListeners = new Map();
   const gameCard = createElement();
-  gameCard.dataset.gameHref = "gefangen_unter_wasser/index.html";
+  gameCard.dataset.gameHref = "games/gefangen-unter-wasser/index.html";
   const cardContainer = createElement();
-  cardContainer.dataset.gameHref = "gefangen_unter_wasser/index.html";
+  cardContainer.dataset.gameHref = "games/gefangen-unter-wasser/index.html";
   const favoriteButton = createElement();
-  favoriteButton.dataset.gameHref = "gefangen_unter_wasser/index.html";
+  favoriteButton.dataset.gameId = "gefangen-unter-wasser";
   const filterButtons = ["all", "action", "puzzle", "strategy", "adventure"].map((filter) => {
     const button = createElement();
     button.setAttribute("data-filter", filter);
@@ -269,7 +269,7 @@ function createGameHubContext(storageValues = {}, storageOverride = null) {
     },
     setTimeout() {}
   });
-  new vm.Script(fs.readFileSync(path.join(root, "coins.js"), "utf8"), { filename: "coins.js" }).runInContext(context);
+  new vm.Script(fs.readFileSync(path.join(root, "shared", "coins.js"), "utf8"), { filename: "coins.js" }).runInContext(context);
   new vm.Script(gameHubSource, { filename: gameHubPath }).runInContext(context);
   return {
     context,
@@ -569,7 +569,7 @@ test("locked games redirect to the learning app", () => {
   assert.equal(platformNotice.classList.contains("hidden-platform"), false);
   assert.equal(gamesGrid.style.pointerEvents, "none");
   assert.equal(prevented, true);
-  assert.equal(window.location.href, "Lern-App/index.html");
+  assert.equal(window.location.href, "../Lern-App/index.html");
   assert.equal(localStorage.getItem("gamehub-lern-app-unlocked"), "false");
 });
 
@@ -610,8 +610,8 @@ test("playing a game records progress and updates recent games and achievements"
 
   const progress = JSON.parse(gameHub.localStorage.getItem("gamehub-progress-v1"));
   assert.equal(progress.totalPlays, 1);
-  assert.deepEqual(progress.games["gefangen_unter_wasser/index.html"].count, 1);
-  assert.deepEqual(progress.recent, ["gefangen_unter_wasser/index.html"]);
+  assert.deepEqual(progress.games["gefangen-unter-wasser"].count, 1);
+  assert.deepEqual(progress.recent, ["gefangen-unter-wasser"]);
   assert.match(gameHub.recentList.innerHTML, /Gefangen Unter Wasser/);
   assert.match(gameHub.achievementList.innerHTML, /Erster Start/);
   assert.match(gameHub.achievementList.innerHTML, /1 \/ 1/);
@@ -620,8 +620,8 @@ test("playing a game records progress and updates recent games and achievements"
   launch({});
   const repeatedProgress = JSON.parse(gameHub.localStorage.getItem("gamehub-progress-v1"));
   assert.equal(repeatedProgress.totalPlays, 2);
-  assert.equal(repeatedProgress.games["gefangen_unter_wasser/index.html"].count, 2);
-  assert.deepEqual(repeatedProgress.recent, ["gefangen_unter_wasser/index.html"]);
+  assert.equal(repeatedProgress.games["gefangen-unter-wasser"].count, 2);
+  assert.deepEqual(repeatedProgress.recent, ["gefangen-unter-wasser"]);
 });
 
 test("saved GameHub progress accepts only valid catalog games and bounded recent entries", () => {
@@ -645,14 +645,14 @@ test("saved GameHub progress accepts only valid catalog games and bounded recent
 
   assert.equal(progress.totalPlays, 2);
   assert.deepEqual(JSON.parse(JSON.stringify(progress.games)), {
-    "gefangen_unter_wasser/index.html": {
+    "gefangen-unter-wasser": {
       count: 1,
       lastPlayed: "2026-01-02T03:04:05.000Z"
     }
   });
   assert.deepEqual(JSON.parse(JSON.stringify(progress.recent)), [
-    "gefangen_unter_wasser/index.html",
-    "chess/index.html"
+    "gefangen-unter-wasser",
+    "chess"
   ]);
 });
 
@@ -664,9 +664,9 @@ test("the GameHub renders every catalog entry with an existing game and image", 
   assert.equal(catalog.length, 11);
   assert.equal((gamesGrid.innerHTML.match(/class="game-card"/g) || []).length, catalog.length);
   assert.equal(new Set(catalog.map((game) => game.href)).size, catalog.length);
-  const towerDefense = catalog.find((game) => game.href === "tower_defense/index.html");
+  const towerDefense = catalog.find((game) => game.href === "games/tower-defense/index.html");
   assert.ok(towerDefense, "Tower Defense should be registered");
-  assert.equal(towerDefense.image, "tower_defense/logo.png");
+  assert.equal(towerDefense.image, "games/tower-defense/logo.png");
   assert.equal(towerDefense.title, "Tower Defense");
   for (const game of catalog) {
     assert.ok(fs.existsSync(path.join(root, game.href)), `missing game page: ${game.href}`);
@@ -686,8 +686,8 @@ test("every GameHub game loads and invokes the shared round-return helper", () =
     const gameDirectory = path.dirname(path.join(root, game.href));
     const html = fs.readFileSync(path.join(gameDirectory, "index.html"), "utf8");
     const scripts = [...html.matchAll(/<script\b[^>]*src=["']([^"']+)["'][^>]*>/gi)];
-    const helperIndex = scripts.findIndex(([, src]) => src === "../game-round-session.js");
-    const firstGameScriptIndex = scripts.findIndex(([, src]) => src !== "../game-round-session.js");
+    const helperIndex = scripts.findIndex(([, src]) => src === "../shared/game-round-session.js");
+    const firstGameScriptIndex = scripts.findIndex(([, src]) => src !== "../shared/game-round-session.js");
 
     assert.ok(helperIndex >= 0, `${game.title} does not load the round-return helper`);
     assert.ok(firstGameScriptIndex > helperIndex, `${game.title} loads its logic before the helper`);
@@ -727,7 +727,7 @@ test("favoriting is accessible, persists locally, and consumes no play", () => {
   const { favoriteButton, gamesGrid, localStorage } = gameHub;
   favoriteButton.listeners.get("click")[0]();
 
-  assert.equal(localStorage.getItem("gamehub-favorites-v1"), JSON.stringify(["gefangen_unter_wasser/index.html"]));
+  assert.equal(localStorage.getItem("gamehub-favorites-v1"), JSON.stringify(["gefangen-unter-wasser"]));
   assert.equal(favoriteButton.getAttribute("aria-pressed"), "true");
   assert.match(favoriteButton.getAttribute("aria-label"), /Aus Favoriten entfernen: Gefangen Unter Wasser/);
   assert.equal(localStorage.getItem("gamehub-plays-left"), "2");
@@ -735,7 +735,7 @@ test("favoriting is accessible, persists locally, and consumes no play", () => {
   assert.match(gamesGrid.innerHTML, /<\/a>\s*<button class="favorite-toggle"/);
 
   const restored = createGameHubContext({
-    "gamehub-favorites-v1": JSON.stringify(["gefangen_unter_wasser/index.html"])
+    "gamehub-favorites-v1": JSON.stringify(["gefangen-unter-wasser"])
   });
   assert.match(restored.gamesGrid.innerHTML, /aria-pressed="true"/);
 });
@@ -1957,7 +1957,7 @@ test("an old learner save with boolean attempts and no timing data loads and rep
 test("a newly rendered recent-game link goes through the same start decision", () => {
   const gameHub = createGameHubContext({ "gamehub-plays-left": "1" });
   const recentLink = createElement();
-  recentLink.dataset.gameHref = "gefangen_unter_wasser/index.html";
+  recentLink.dataset.gameHref = "games/gefangen-unter-wasser/index.html";
   clickGameLink(gameHub, recentLink);
   assert.equal(gameHub.localStorage.getItem("gamehub-plays-left"), "0");
   assert.equal(gameHub.localStorage.getItem("gamehub-lern-app-unlocked"), "false");
@@ -1969,7 +1969,7 @@ test("a click after an interim credit starts the game", () => {
   const gameHub = createGameHubContext({ "gamehub-plays-left": "0" });
   assert.equal(gameHub.gamesGrid.style.pointerEvents, "none", "the hub starts locked at zero coins");
   const recentLink = createElement();
-  recentLink.dataset.gameHref = "snake_game/index.html";
+  recentLink.dataset.gameHref = "games/snake/index.html";
   gameHub.localStorage.setItem("gamehub-plays-left", "2");
   dispatchWindowEvent(gameHub, "storage");
   assert.equal(gameHub.gamesGrid.style.pointerEvents, "auto", "the credit lifts the lock without a reload");
@@ -2247,7 +2247,7 @@ test("spending fails and keeps the balance when the authoritative key refuses wr
   let prevented = false;
   clickGameLink(gameHub, gameHub.gameCard, { preventDefault() { prevented = true; } });
   assert.equal(prevented, true);
-  assert.equal(gameHub.window.location.href, "Lern-App/index.html");
+  assert.equal(gameHub.window.location.href, "../Lern-App/index.html");
   assert.equal(storage.values.get("gamehub-plays-left"), "3", "a failed spend keeps the balance");
   assert.equal(storage.values.get("gamehub-progress-v1") ?? null, null, "a failed spend records no game");
 });
@@ -2418,4 +2418,96 @@ test("the learning app shows an unknown coin balance as unavailable", () => {
   const storage = createBrokenReadStorage(["gamehub-plays-left"], { "gamehub-coin-balance": "5" });
   const learning = createLearningContext({}, storage);
   assert.equal(learning.context.document.querySelector("#coin-count").textContent, "—");
+});
+
+test("legacy browser data with old catalog paths survives the folder move", () => {
+  const gameHub = createGameHubContext({
+    "gamehub-lern-app-unlocked": "true",
+    "gamehub-plays-left": "3",
+    "gamehub-favorites-v1": JSON.stringify([
+      "gefangen_unter_wasser/index.html",
+      "snake_game/index.html",
+      "merge_garden/index.html"
+    ]),
+    "gamehub-progress-v1": JSON.stringify({
+      totalPlays: 7,
+      games: {
+        "gefangen_unter_wasser/index.html": { count: 3, lastPlayed: "2026-01-02T03:04:05.000Z" },
+        "gefangen-unter-wasser": { count: 5, lastPlayed: "2026-01-01T03:04:05.000Z" },
+        "Brick-Bracker/index.html": { count: 2, lastPlayed: "2026-02-01T00:00:00.000Z" }
+      },
+      recent: [
+        "chess/index.html",
+        "gefangen_unter_wasser/index.html",
+        "gefangen-unter-wasser",
+        "unknown/index.html"
+      ]
+    })
+  });
+  const progress = vm.runInContext("gameProgress", gameHub.context);
+
+  // Gemischte Alt- und Neuformat-Einträge für dasselbe Spiel werden zusammengeführt:
+  // der höhere Zähler und der jüngste Zeitstempel gewinnen.
+  assert.equal(progress.totalPlays, 7);
+  assert.deepEqual(JSON.parse(JSON.stringify(progress.games)), {
+    "gefangen-unter-wasser": { count: 5, lastPlayed: "2026-01-02T03:04:05.000Z" },
+    "breakout": { count: 2, lastPlayed: "2026-02-01T00:00:00.000Z" }
+  });
+  // Verlaufsreihenfolge bleibt erhalten; Unbekanntes fällt weg.
+  assert.deepEqual([...progress.recent], ["chess", "gefangen-unter-wasser"]);
+
+  // Favoriten aus alten Pfaden bleiben sichtbar; unbekannte Spiele nicht.
+  const favorites = vm.runInContext("favoriteGames", gameHub.context);
+  assert.deepEqual([...favorites], ["gefangen-unter-wasser", "snake"]);
+
+  // Favoriten, Gesamtstarts, Zähler pro Spiel und "Zuletzt gespielt" sind sichtbar.
+  assert.match(gameHub.recentList.innerHTML, /Gefangen Unter Wasser/);
+  assert.match(gameHub.recentList.innerHTML, /Schach/);
+  assert.match(gameHub.achievementList.innerHTML, /Erster Start/);
+  assert.match(gameHub.achievementList.innerHTML, /7 \/ 10/);
+  assert.match(gameHub.gamesGrid.innerHTML, /aria-pressed="true"/);
+});
+
+test("launching a game stores normalized ids and a reload keeps the merged data", () => {
+  const legacyStorage = {
+    "gamehub-lern-app-unlocked": "true",
+    "gamehub-plays-left": "3",
+    "gamehub-favorites-v1": JSON.stringify(["gefangen_unter_wasser/index.html"]),
+    "gamehub-progress-v1": JSON.stringify({
+      totalPlays: 7,
+      games: {
+        "gefangen_unter_wasser/index.html": { count: 3, lastPlayed: "2026-01-02T03:04:05.000Z" },
+        "snake_game/index.html": { count: 1, lastPlayed: "2026-01-03T03:04:05.000Z" }
+      },
+      recent: ["snake_game/index.html", "gefangen_unter_wasser/index.html"]
+    })
+  };
+  const gameHub = createGameHubContext(legacyStorage);
+  vm.runInContext("recordGameLaunch('snake')", gameHub.context);
+  vm.runInContext("favoriteGames.add('chess'); saveFavorites();", gameHub.context);
+
+  // Reguläres Speichern schreibt das normalisierte Format unter den
+  // bestehenden Schlüsseln.
+  const savedProgress = JSON.parse(gameHub.localStorage.getItem("gamehub-progress-v1"));
+  assert.equal(savedProgress.totalPlays, 8);
+  assert.deepEqual(Object.keys(savedProgress.games).sort(), ["gefangen-unter-wasser", "snake"]);
+  assert.equal(savedProgress.games["snake"].count, 2);
+  assert.deepEqual(savedProgress.recent, ["snake", "gefangen-unter-wasser"]);
+  assert.equal(gameHub.localStorage.getItem("gamehub-favorites-v1"),
+    JSON.stringify(["gefangen-unter-wasser", "chess"]));
+
+  // Erneutes Laden nach der Speicherung zeigt dieselben Werte.
+  const reloaded = createGameHubContext({
+    "gamehub-progress-v1": gameHub.localStorage.getItem("gamehub-progress-v1"),
+    "gamehub-favorites-v1": gameHub.localStorage.getItem("gamehub-favorites-v1")
+  });
+  const reloadedProgress = vm.runInContext("gameProgress", reloaded.context);
+  assert.equal(reloadedProgress.totalPlays, 8);
+  assert.equal(reloadedProgress.games["snake"].count, 2);
+  assert.equal(reloadedProgress.games["gefangen-unter-wasser"].count, 3);
+  assert.deepEqual([...reloadedProgress.recent], ["snake", "gefangen-unter-wasser"]);
+  const reloadedFavorites = vm.runInContext("favoriteGames", reloaded.context);
+  assert.deepEqual([...reloadedFavorites], ["gefangen-unter-wasser", "chess"]);
+  assert.match(reloaded.recentList.innerHTML, /Snake Game/);
+  assert.match(reloaded.recentList.innerHTML, /Gefangen Unter Wasser/);
 });

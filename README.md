@@ -15,9 +15,9 @@ Rufe [binderlev.github.io/WissenOhneEnde](https://binderlev.github.io/WissenOhne
 
 ## Ausführliche Bedienungsanleitung
 
-Die [Bedienungsanleitung auf der Website](bedienungsanleitung.html) erklärt Schritt für Schritt, wie du lernst, Aufgaben beantwortest, Spiele suchst und filterst, Favoriten speicherst und deinen Fortschritt ansiehst. Sie enthält außerdem Hinweise zur Elternansicht und zur lokalen Speicherung deiner Daten.
+Die [Bedienungsanleitung auf der Website](docs/bedienungsanleitung/index.html) erklärt Schritt für Schritt, wie du lernst, Aufgaben beantwortest, Spiele suchst und filterst, Favoriten speicherst und deinen Fortschritt ansiehst. Sie enthält außerdem Hinweise zur Elternansicht und zur lokalen Speicherung deiner Daten.
 
-**[Zur ausführlichen Anleitung](bedienungsanleitung.html)**
+**[Zur ausführlichen Anleitung](docs/bedienungsanleitung/index.html)**
 
 ## Audioqualität prüfen (Dev)
 

@@ -18,7 +18,7 @@ test('restarting cancels the return and allows the next round to finish', () => 
     clearTimeout(id) { timers.delete(id); },
     location: { replace() { redirects++; } }
   };
-  vm.runInNewContext(fs.readFileSync(`${__dirname}/../../game-round-session.js`, 'utf8'), { window, document });
+  vm.runInNewContext(fs.readFileSync(`${__dirname}/../../shared/game-round-session.js`, 'utf8'), { window, document });
   window.GameRoundSession.finish();
   window.GameRoundSession.finish();
   assert.equal(timers.size, 1);

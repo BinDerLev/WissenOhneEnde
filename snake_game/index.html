@@ -3,91 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Snake Game</title>
-    <link rel="stylesheet" href="style.css">
-    <link rel="icon" type="image/png" href="logo.png">
-    <link rel="stylesheet" href="../gamehub-nav.css">
+    <meta http-equiv="refresh" content="0; url=../games/snake/index.html">
+    <title>Weiterleitung zu Snake Game</title>
 </head>
 <body>
-    <a class="gamehub-back-link" href="../index.html">← Zurück zum LernLabor</a>
-    <div class="container">
-        <header class="topbar">
-            <div class="title-wrap">
-                <h1>🐍 Snake</h1>
-                <button id="settingsToggle" class="settings-toggle" type="button" aria-label="Einstellungen öffnen" aria-controls="settingsPanel" aria-expanded="false">⚙️</button>
-            </div>
-
-            <div class="score-row">
-                <div class="score-box">
-                    <span>Punkte</span>
-                    <strong id="score">0</strong>
-                </div>
-                <div class="score-box">
-                    <span>High Score</span>
-                    <strong id="highScore">0</strong>
-                </div>
-                <div class="score-box">
-                    <span>Level</span>
-                    <strong id="levelDisplay">1</strong>
-                </div>
-            </div>
-        </header>
-
-        <div id="recordBanner" class="record-banner hidden" aria-live="polite"></div>
-
-        <div id="settingsPanel" class="settings-panel hidden">
-            <div class="settings-block">
-                <h2>Obst wählen</h2>
-                <div class="fruit-grid">
-                    <button class="fruit-option active" type="button" data-fruit="apple" aria-pressed="true">🍎 Apfel (+10)</button>
-                    <button class="fruit-option" type="button" data-fruit="banana" aria-pressed="false">🍌 Banane (+20)</button>
-                    <button class="fruit-option" type="button" data-fruit="grape" aria-pressed="false">🍇 Traube (+30)</button>
-                    <button class="fruit-option" type="button" data-fruit="orange" aria-pressed="false">🍊 Orange (+40)</button>
-                </div>
-            </div>
-
-            <div class="settings-block">
-                <h2>Geschwindigkeit</h2>
-                <label class="speed-control" for="speedSlider">
-                    <span>Tempo</span>
-                    <input id="speedSlider" type="range" min="80" max="220" step="10" value="150">
-                </label>
-                <div class="speed-value"><span id="speedValue">150 ms</span></div>
-            </div>
-
-        </div>
-
-        <canvas id="gameCanvas" width="400" height="400" role="img" aria-label="Snake-Spielfeld" tabindex="0"></canvas>
-
-        <div class="touch-controls" role="group" aria-label="Snake-Richtung">
-            <span aria-hidden="true"></span>
-            <button type="button" data-direction="up" aria-label="Nach oben">↑</button>
-            <span aria-hidden="true"></span>
-            <button type="button" data-direction="left" aria-label="Nach links">←</button>
-            <button type="button" data-direction="down" aria-label="Nach unten">↓</button>
-            <button type="button" data-direction="right" aria-label="Nach rechts">→</button>
-        </div>
-
-        <div class="controls">
-            <button id="startBtn" class="btn btn-start" type="button">Start Game</button>
-            <button id="dailyChallengeBtn" class="btn btn-challenge" type="button">Tages-Challenge</button>
-            <button id="pauseBtn" class="btn btn-pause" type="button" disabled>Pause</button>
-            <button id="resetBtn" class="btn btn-reset" type="button">Neustart</button>
-        </div>
-
-        <div id="dailyStatus" class="daily-status" aria-live="polite"></div>
-
-        <div class="instructions">
-            <h3>Anleitung:</h3>
-            <p>🎮 Nutze die Richtungstasten auf dem Bildschirm, die Pfeiltasten oder WASD.</p>
-            <p>🍏 Iss das gewählte Obst, um Punkte zu sammeln.</p>
-            <p>📅 In der Tages-Challenge musst du 10 Äpfel sammeln und die Hindernisse meiden.</p>
-            <p>⚙️ Stelle im Menü Obst und Spieltempo ein.</p>
-            <p>⚠️ Triff nicht die Wand oder dich selbst.</p>
-        </div>
-    </div>
-
-    <script src="../game-round-session.js"></script>
-    <script src="script.js"></script>
+    <p>Diese Seite ist umgezogen: <a href="../games/snake/index.html">Weiter zu Snake Game</a></p>
 </body>
 </html>

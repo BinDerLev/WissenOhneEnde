@@ -17,8 +17,9 @@ document.querySelectorAll('a[href^="#"]').forEach(anchor => {
 
 const gameCatalog = [
     {
-        href: 'gefangen_unter_wasser/index.html',
-        image: 'gefangen_unter_wasser/logo.png',
+        id: 'gefangen-unter-wasser',
+        href: 'games/gefangen-unter-wasser/index.html',
+        image: 'games/gefangen-unter-wasser/logo.png',
         imageAlt: 'Gefangen Unter Wasser',
         title: 'Gefangen Unter Wasser',
         type: 'Abenteuer • Puzzle',
@@ -29,8 +30,9 @@ const gameCatalog = [
         tags: ['Abenteuer', 'Rätsel', 'Textabenteuer']
     },
     {
-        href: 'chess/index.html',
-        image: 'chess/logo.png',
+        id: 'chess',
+        href: 'games/chess/index.html',
+        image: 'games/chess/logo.png',
         imageAlt: 'Schach',
         title: 'Schach',
         type: 'Strategie',
@@ -41,8 +43,9 @@ const gameCatalog = [
         tags: ['Strategie', 'KI', 'Klassiker']
     },
     {
-        href: 'snake_game/index.html',
-        image: 'snake_game/logo.png',
+        id: 'snake',
+        href: 'games/snake/index.html',
+        image: 'games/snake/logo.png',
         imageAlt: 'Snake Game',
         title: 'Snake Game',
         type: 'Action • Klassiker',
@@ -53,8 +56,9 @@ const gameCatalog = [
         tags: ['Klassiker', 'Action',]
     },
     {
-        href: 'Brick-Bracker/index.html',
-        image: 'breakout_game/logo.png',
+        id: 'breakout',
+        href: 'games/breakout/index.html',
+        image: 'games/breakout/logo.png',
         imageAlt: 'Breakout',
         title: 'Breakout - Brick Breaker',
         type: 'Action',
@@ -65,8 +69,9 @@ const gameCatalog = [
         tags: ['Action', 'Arcade']
     },
     {
-        href: '2048_game/index.html',
-        image: '2048_game/logo.png',
+        id: '2048',
+        href: 'games/2048/index.html',
+        image: 'games/2048/logo.png',
         imageAlt: '2048',
         title: '2048',
         type: 'Puzzle • Strategie',
@@ -77,8 +82,9 @@ const gameCatalog = [
         tags: ['Puzzle', 'Zahlen']
     },
     {
-        href: 'memory/index.html',
-        image: 'memory/logo.png',
+        id: 'memory',
+        href: 'games/memory/index.html',
+        image: 'games/memory/logo.png',
         imageAlt: 'Memory',
         title: 'Memory',
         type: 'Puzzle • Konzentration',
@@ -89,8 +95,9 @@ const gameCatalog = [
         tags: ['Puzzle', 'Klassiker']
     },
     {
-        href: 'asteroid_game/index.html',
-        image: 'asteroid_game/logo.png',
+        id: 'asteroids',
+        href: 'games/asteroids/index.html',
+        image: 'games/asteroids/logo.png',
         imageAlt: 'Asteroids',
         title: 'Asteroids',
         type: 'Action • Arcade',
@@ -101,8 +108,9 @@ const gameCatalog = [
         tags: ['Action', 'Weltraum']
     },
     {
-        href: 'neon_runner/index.html',
-        image: 'neon_runner/logo.png',
+        id: 'neon-runner',
+        href: 'games/neon-runner/index.html',
+        image: 'games/neon-runner/logo.png',
         imageAlt: 'Neon Runner',
         title: 'Neon Runner',
         type: 'Action • Arcade',
@@ -113,8 +121,9 @@ const gameCatalog = [
         tags: ['Action', 'Speedrun']
     },
     {
-        href: 'sky_stack/index.html',
-        image: 'sky_stack/logo.png',
+        id: 'sky-stack',
+        href: 'games/sky-stack/index.html',
+        image: 'games/sky-stack/logo.png',
         imageAlt: 'Sky Stack',
         title: 'Sky Stack',
         type: 'Action • Arcade',
@@ -125,8 +134,9 @@ const gameCatalog = [
         tags: ['Arcade', 'Skill']
     },
     {
-        href: 'tictactoe_connect4/index.html',
-        image: 'tictactoe_connect4/logo.png',
+        id: 'tictactoe-connect4',
+        href: 'games/tictactoe-connect4/index.html',
+        image: 'games/tictactoe-connect4/logo.png',
         imageAlt: 'Tic-Tac-Toe & Vier Gewinnt',
         title: 'Tic-Tac-Toe & Vier Gewinnt',
         type: 'Strategie',
@@ -137,8 +147,9 @@ const gameCatalog = [
         tags: ['Strategie', 'Klassiker']
     },
     {
-        href: 'tower_defense/index.html',
-        image: 'tower_defense/logo.png',
+        id: 'tower-defense',
+        href: 'games/tower-defense/index.html',
+        image: 'games/tower-defense/logo.png',
         imageAlt: 'Tower Defense',
         title: 'Tower Defense',
         type: 'Strategie • Action',
@@ -152,13 +163,32 @@ const gameCatalog = [
 
 const progressStorageKey = 'gamehub-progress-v1';
 const favoritesStorageKey = 'gamehub-favorites-v1';
+const validGameIds = new Set(gameCatalog.map(game => game.id));
+const gameIdByHref = new Map(gameCatalog.map(game => [game.href, game.id]));
+// Alte Katalogpfade vor dem Umbau auf die feste Spiel-ID abbilden,
+// damit Favoriten und Verlauf aus Browserdaten erhalten bleiben.
+const legacyGamePaths = {
+    'gefangen_unter_wasser/index.html': 'gefangen-unter-wasser',
+    'chess/index.html': 'chess',
+    'snake_game/index.html': 'snake',
+    'Brick-Bracker/index.html': 'breakout',
+    '2048_game/index.html': '2048',
+    'memory/index.html': 'memory',
+    'asteroid_game/index.html': 'asteroids',
+    'neon_runner/index.html': 'neon-runner',
+    'sky_stack/index.html': 'sky-stack',
+    'tictactoe_connect4/index.html': 'tictactoe-connect4',
+    'tower_defense/index.html': 'tower-defense',
+    'merge_garden/index.html': 'merge-garden'
+};
+
 const recordDefinitions = [
-    { href: '2048_game/index.html', key: '2048_bestScore', label: '2048', suffix: 'Punkte' },
-    { href: 'snake_game/index.html', key: 'snakeHighScore', label: 'Snake Game', suffix: 'Punkte' },
-    { href: 'asteroid_game/index.html', key: 'asteroid_bestScore', label: 'Asteroids', suffix: 'Punkte' },
-    { href: 'neon_runner/index.html', key: 'neon-runner-best', label: 'Neon Runner', suffix: 'Punkte' },
-    { href: 'sky_stack/index.html', key: 'sky-stack-best', label: 'Sky Stack', suffix: 'Punkte' },
-    { href: 'memory/index.html', key: 'memory-best-score', label: 'Memory', suffix: 'Punkte' }
+    { id: '2048', key: '2048_bestScore', label: '2048', suffix: 'Punkte' },
+    { id: 'snake', key: 'snakeHighScore', label: 'Snake Game', suffix: 'Punkte' },
+    { id: 'asteroids', key: 'asteroid_bestScore', label: 'Asteroids', suffix: 'Punkte' },
+    { id: 'neon-runner', key: 'neon-runner-best', label: 'Neon Runner', suffix: 'Punkte' },
+    { id: 'sky-stack', key: 'sky-stack-best', label: 'Sky Stack', suffix: 'Punkte' },
+    { id: 'memory', key: 'memory-best-score', label: 'Memory', suffix: 'Punkte' }
 ];
 
 function readLocalStorage(key) {
@@ -169,6 +199,20 @@ function readLocalStorage(key) {
     }
 }
 
+function normalizeGameKey(entry) {
+    if (typeof entry !== 'string') return null;
+    if (validGameIds.has(entry)) return entry;
+    const legacyId = legacyGamePaths[entry];
+    if (legacyId && validGameIds.has(legacyId)) return legacyId;
+    return gameIdByHref.get(entry) || null;
+}
+
+function latestTimestamp(first, second) {
+    if (!first) return second;
+    if (!second) return first;
+    return Date.parse(second) > Date.parse(first) ? second : first;
+}
+
 function readProgress() {
     const raw = readLocalStorage(progressStorageKey);
     if (!raw) return { totalPlays: 0, games: {}, recent: [] };
@@ -177,21 +221,25 @@ function readProgress() {
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
             throw new Error('Ungültiges Fortschrittsformat');
         }
-        const validHrefs = new Set(gameCatalog.map(game => game.href));
         const games = {};
-        Object.entries(parsed.games && typeof parsed.games === 'object' ? parsed.games : {}).forEach(([href, value]) => {
-            if (!validHrefs.has(href) || !value || typeof value !== 'object') return;
+        Object.entries(parsed.games && typeof parsed.games === 'object' ? parsed.games : {}).forEach(([key, value]) => {
+            const id = normalizeGameKey(key);
+            if (!id || !value || typeof value !== 'object') return;
             const count = Number(value.count);
             if (!Number.isFinite(count) || count < 0) return;
-            games[href] = {
-                count: Math.floor(count),
-                lastPlayed: typeof value.lastPlayed === 'string' && Number.isFinite(Date.parse(value.lastPlayed))
-                    ? value.lastPlayed
-                    : ''
+            const lastPlayed = typeof value.lastPlayed === 'string' && Number.isFinite(Date.parse(value.lastPlayed))
+                ? value.lastPlayed
+                : '';
+            // Alte Pfade und neue IDs können dasselbe Spiel beschreiben;
+            // der höhere Zähler und der jüngste Zeitstempel gewinnen.
+            const existing = games[id];
+            games[id] = {
+                count: Math.max(existing ? existing.count : 0, Math.floor(count)),
+                lastPlayed: latestTimestamp(existing ? existing.lastPlayed : '', lastPlayed)
             };
         });
         const recent = Array.isArray(parsed.recent)
-            ? [...new Set(parsed.recent.filter(href => validHrefs.has(href)))].slice(0, gameCatalog.length)
+            ? [...new Set(parsed.recent.map(normalizeGameKey).filter(Boolean))].slice(0, gameCatalog.length)
             : [];
         const totalPlays = Number(parsed.totalPlays);
         return {
@@ -213,8 +261,7 @@ function readFavorites() {
     try {
         const parsed = JSON.parse(raw);
         if (!Array.isArray(parsed)) return new Set();
-        const validHrefs = new Set(gameCatalog.map(game => game.href));
-        return new Set(parsed.filter(href => typeof href === 'string' && validHrefs.has(href)));
+        return new Set(parsed.map(normalizeGameKey).filter(Boolean));
     } catch (error) {
         return new Set();
     }
@@ -254,14 +301,14 @@ function renderProgress() {
         `).join('')
         : '<li class="progress-empty">Noch keine Rekorde – starte ein Spiel und leg los!</li>';
 
-    const playedHrefs = Object.keys(gameProgress.games).filter(href => gameProgress.games[href].count > 0);
-    const categoriesPlayed = new Set(playedHrefs.flatMap(href =>
-        (gameCatalog.find(game => game.href === href) || { categories: [] }).categories
+    const playedIds = Object.keys(gameProgress.games).filter(id => gameProgress.games[id].count > 0);
+    const categoriesPlayed = new Set(playedIds.flatMap(id =>
+        (gameCatalog.find(game => game.id === id) || { categories: [] }).categories
     ));
     const achievements = [
         { title: 'Erster Start', description: 'Spiele dein erstes Game.', progress: Math.min(gameProgress.totalPlays, 1), target: 1 },
         { title: 'Stammspieler', description: 'Starte insgesamt 10 Spiele.', progress: Math.min(gameProgress.totalPlays, 10), target: 10 },
-        { title: 'Spiele-Sammler', description: 'Probiere 5 verschiedene Spiele aus.', progress: Math.min(playedHrefs.length, 5), target: 5 },
+        { title: 'Spiele-Sammler', description: 'Probiere 5 verschiedene Spiele aus.', progress: Math.min(playedIds.length, 5), target: 5 },
         { title: 'Genre-Entdecker', description: 'Spiele aus allen 4 Genres.', progress: Math.min(categoriesPlayed.size, 4), target: 4 }
     ];
     achievementList.innerHTML = achievements.map(achievement => {
@@ -276,7 +323,7 @@ function renderProgress() {
     }).join('');
 
     const recentGames = gameProgress.recent
-        .map(href => gameCatalog.find(game => game.href === href))
+        .map(id => gameCatalog.find(game => game.id === id))
         .filter(Boolean);
     recentList.innerHTML = recentGames.length
         ? recentGames.map(game => `
@@ -287,14 +334,14 @@ function renderProgress() {
         : '<li class="progress-empty">Deine zuletzt gespielten Games erscheinen hier.</li>';
 }
 
-function recordGameLaunch(href) {
-    const game = gameCatalog.find(item => item.href === href);
+function recordGameLaunch(id) {
+    const game = gameCatalog.find(item => item.id === id);
     if (!game) return;
     const timestamp = new Date().toISOString();
-    const current = gameProgress.games[href] || { count: 0, lastPlayed: '' };
-    gameProgress.games[href] = { count: current.count + 1, lastPlayed: timestamp };
+    const current = gameProgress.games[id] || { count: 0, lastPlayed: '' };
+    gameProgress.games[id] = { count: current.count + 1, lastPlayed: timestamp };
     gameProgress.totalPlays += 1;
-    gameProgress.recent = [href, ...gameProgress.recent.filter(item => item !== href)].slice(0, gameCatalog.length);
+    gameProgress.recent = [id, ...gameProgress.recent.filter(item => item !== id)].slice(0, gameCatalog.length);
     saveProgress();
     renderProgress();
 }
@@ -330,11 +377,11 @@ if (gamesGrid) {
                 </div>
                 <span class="game-action">► Spielen</span>
             </a>
-            <button class="favorite-toggle" type="button" data-game-href="${escapeHTML(game.href)}"
-                aria-label="${favoriteGames.has(game.href) ? 'Aus Favoriten entfernen: ' : 'Zu Favoriten hinzufügen: '}${escapeHTML(game.title)}"
-                aria-pressed="${favoriteGames.has(game.href)}">
-                <span aria-hidden="true">${favoriteGames.has(game.href) ? '♥' : '♡'}</span>
-                <span>${favoriteGames.has(game.href) ? 'Gemerkt' : 'Merken'}</span>
+            <button class="favorite-toggle" type="button" data-game-id="${escapeHTML(game.id)}"
+                aria-label="${favoriteGames.has(game.id) ? 'Aus Favoriten entfernen: ' : 'Zu Favoriten hinzufügen: '}${escapeHTML(game.title)}"
+                aria-pressed="${favoriteGames.has(game.id)}">
+                <span aria-hidden="true">${favoriteGames.has(game.id) ? '♥' : '♡'}</span>
+                <span>${favoriteGames.has(game.id) ? 'Gemerkt' : 'Merken'}</span>
             </button>
         </article>
     `).join('');
@@ -364,7 +411,7 @@ function applyGameFilters() {
         const matchesQuery = !query || searchableText.includes(query);
         const matchesCategory = selectedCategory === 'all' || game.categories.includes(selectedCategory);
         const matchesFavorites = !favoritesOnlyButton || favoritesOnlyButton.getAttribute('aria-pressed') !== 'true'
-            || favoriteGames.has(game.href);
+            || favoriteGames.has(game.id);
         const isVisible = matchesQuery && matchesCategory && matchesFavorites;
         card.style.display = isVisible ? 'flex' : 'none';
         card.style.opacity = isVisible ? '1' : '0';
@@ -396,16 +443,16 @@ if (favoritesOnlyButton) {
 }
 document.querySelectorAll('.favorite-toggle').forEach(button => {
     button.addEventListener('click', () => {
-        const href = button.dataset.gameHref;
-        const game = gameCatalog.find(item => item.href === href);
+        const gameId = button.dataset.gameId;
+        const game = gameCatalog.find(item => item.id === gameId);
         if (!game) return;
-        if (favoriteGames.has(href)) {
-            favoriteGames.delete(href);
+        if (favoriteGames.has(gameId)) {
+            favoriteGames.delete(gameId);
         } else {
-            favoriteGames.add(href);
+            favoriteGames.add(gameId);
         }
         saveFavorites();
-        const isFavorite = favoriteGames.has(href);
+        const isFavorite = favoriteGames.has(gameId);
         button.setAttribute('aria-pressed', String(isFavorite));
         button.setAttribute('aria-label', `${isFavorite ? 'Aus Favoriten entfernen: ' : 'Zu Favoriten hinzufügen: '}${game.title}`);
         button.innerHTML = `<span aria-hidden="true">${isFavorite ? '♥' : '♡'}</span><span>${isFavorite ? 'Gemerkt' : 'Merken'}</span>`;
@@ -584,10 +631,11 @@ function handleGameLaunch(event, link) {
     if (!spendResult.ok) {
         event.preventDefault();
         LernCoins.lockPlatform();
-        window.location.href = 'Lern-App/index.html';
+        window.location.href = '../Lern-App/index.html';
         return;
     }
-    recordGameLaunch(link.dataset.gameHref);
+    const game = gameCatalog.find(item => item.href === link.dataset.gameHref);
+    if (game) recordGameLaunch(game.id);
     const remaining = LernCoins.readBalance();
     if (remaining !== null && remaining <= 0) {
         // Auch die letzte Münze öffnet das Spiel. Der Lernfortschritt wird

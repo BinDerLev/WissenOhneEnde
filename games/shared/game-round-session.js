@@ -50,7 +50,7 @@
             document.body.dataset.roundFinished = "true";
 
             returnTimer = window.setTimeout(() => {
-                window.location.replace("../index.html");
+                window.location.replace("../../index.html");
             }, won ? 5000 : 1800);
         }
     });

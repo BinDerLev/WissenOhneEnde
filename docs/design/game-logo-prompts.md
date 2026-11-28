@@ -4,7 +4,7 @@ Die elf Logos wurden mit dem integrierten Imagegen-Tool als eigenständige PNGs 
 
 ## Dateien und finale Prompts
 
-### 2048_game/logo.png
+### games/2048/logo.png
 
 ```text
 Use case: logo-brand
@@ -15,7 +15,7 @@ Constraints: one finished PNG asset; no watermark, no UI screenshot, no collage,
 Game: 2048 number merging puzzle. Main subject: a large central golden amber rounded square tile with the exact number "2048" embossed in perfectly clear dark brown bold geometric typography, behind it only two smaller rounded tiles at slight angles showing exact numbers "512" and "1024" in readable type. Warm coral and deep terracotta background, satisfying tactile ceramic/plastic material, strong number hierarchy. All digits must be accurate. No other text, no symbols, no extra numbers.
 ```
 
-### gefangen_unter_wasser/logo.png
+### games/gefangen-unter-wasser/logo.png
 
 ```text
 Use case: logo-brand
@@ -26,7 +26,7 @@ Composition: one square 1:1 icon, frontal three-quarter view, bold centered silh
 Constraints: no text, no letters, no watermark, no UI, no collage, no horror or blood, no tiny clutter, no additional icons. Deliver one finished PNG asset.
 ```
 
-### chess/logo.png
+### games/chess/logo.png
 
 ```text
 Use case: logo-brand
@@ -37,7 +37,7 @@ Constraints: one finished PNG asset; no watermark, no UI screenshot, no collage,
 Game: Schach (chess). Main subject: a beautifully sculpted ivory chess knight with a strong horse-head silhouette in front of a smaller dark graphite king, standing on four large alternating ivory and charcoal chessboard squares. Three-quarter close-up, sophisticated plum purple gradient backdrop, warm ivory highlights and restrained bronze detail. Recognizable actual chess pieces, no animals except the knight carving, no letters or text.
 ```
 
-### snake_game/logo.png
+### games/snake/logo.png
 
 ```text
 Use case: logo-brand
@@ -48,7 +48,7 @@ Constraints: one finished PNG asset; no watermark, no UI screenshot, no collage,
 Game: Snake. Main subject: one friendly vivid emerald green snake, a thick continuous smooth body curled into a bold S-shaped path with a large expressive head facing a single bright red apple with leaf. The apple is clearly separate. Three-quarter close-up, deep forest green backdrop, subtle mint rim light, tactile satin finish. Playful, sophisticated, no scales or tiny patterning, no legs, no letters or text.
 ```
 
-### breakout_game/logo.png
+### games/breakout/logo.png
 
 ```text
 Use case: logo-brand
@@ -59,7 +59,7 @@ Constraints: one finished PNG asset; no watermark, no UI screenshot, no collage,
 Game: Breakout / Brick Breaker. Main subject: a metallic cyan horizontal paddle at bottom, one glowing ivory ball on a strong rising diagonal arc hitting a short wall of chunky coral, amber and lilac bricks near top. One brick breaks into three large fragments at the impact. Bold clear composition, deep indigo background, dramatic warm impact light, restrained motion trail. Show the iconic brick-breaking action unmistakably. No text or letters.
 ```
 
-### memory/logo.png
+### games/memory/logo.png
 
 ```text
 Use case: logo-brand
@@ -70,7 +70,7 @@ Constraints: one finished PNG asset; no watermark, no UI screenshot, no collage,
 Game: Memory card matching. Main subject: three chunky rounded rectangular playing cards fanned in a slight arc, two face-up ivory cards with an identical large coral-orange star centered on each, one rear card face-down in rich periwinkle blue with a simple embossed diamond. Clearly show a matching pair of stars, bold silhouette. Deep periwinkle to midnight blue backdrop, soft warm highlights, playful tactile satin material. No text or letters.
 ```
 
-### asteroid_game/logo.png
+### games/asteroids/logo.png
 
 ```text
 Use case: logo-brand
@@ -81,7 +81,7 @@ Constraints: one finished PNG asset; no text or letters, no watermark, no UI scr
 Game: Asteroids. Main subject: a bold pearl-white and teal triangular arcade spaceship banking diagonally upward, bright amber thrust, dodging two large charcoal stone asteroids with chunky sculpted craters. Deep midnight navy space backdrop with a subtle blue orbital arc and only a few stars. Dynamic three-quarter view, strong spaceship silhouette, cinematic warm/cool contrast, charming premium arcade toy look. Minimal readable scene.
 ```
 
-### neon_runner/logo.png
+### games/neon-runner/logo.png
 
 ```text
 Use case: logo-brand
@@ -92,7 +92,7 @@ Constraints: one finished PNG asset; no text or letters, no watermark, no UI scr
 Game: Neon Runner. Main subject: one stylized faceless athletic runner, a dark navy body with bright cyan edge lighting, mid-leap in a powerful running pose over a single purple obstacle on a glowing magenta platform. A single bright cyan diamond collectible ahead. Deep violet background with a minimal neon city silhouette, electric blue and pink accents. Broad chunky readable humanoid silhouette, only two arms and two legs, sleek joyful speed, no gritty dystopia.
 ```
 
-### sky_stack/logo.png
+### games/sky-stack/logo.png
 
 ```text
 Use case: logo-brand
@@ -103,7 +103,7 @@ Constraints: one finished PNG asset; no text or letters, no watermark, no UI scr
 Game: Sky Stack, precision tower stacking. Main subject: a tall elegant stack of five broad beveled rectangular blocks in alternating aqua, sky blue, coral and golden yellow, shown in isometric view. One final turquoise block hovers slightly offset above the stack, ready to land. Floating above two simple sculpted white clouds against a rich cerulean sky blue backdrop. Big geometric forms, warm sunlight, lovely satisfying balanced architecture. Emphasize stackable flat blocks rather than buildings.
 ```
 
-### tictactoe_connect4/logo.png
+### games/tictactoe-connect4/logo.png
 
 ```text
 Use case: logo-brand
@@ -114,7 +114,7 @@ Constraints: one finished PNG asset; no text or letters, no watermark, no UI scr
 Game: Tic-Tac-Toe & Vier Gewinnt, one icon representing both board games. Main subject: a small upright cobalt blue connect-four board with a simple grid of circular holes and chunky golden-yellow and coral-red discs, paired with a large ivory X and coral O leaning in front at the base. A large X and O must both be clearly visible. Three-quarter view, tightly unified toy-like composition on a deep cobalt background. Clear game pieces, simple board, polished tactile plastic. No text, no alphabet beyond the actual X and O game pieces.
 ```
 
-### tower_defense/logo.png
+### games/tower-defense/logo.png
 
 ```text
 Use case: logo-brand
