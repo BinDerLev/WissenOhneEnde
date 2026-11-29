@@ -1,43 +1,34 @@
-/* Reviews are tied to the exact immutable recording path, never just the text. */
-const reviewKey = 'lernlabor-audio-reviews-v1';
 const $ = id => document.getElementById(id);
 const pageSize = 20;
-let reviews = {}, page = 0, backendConnected = false, activeFile = null, forcedVisibleFile = null;
+const reviewStore = audioReviewStorage.open(() => localStorage, (...args) => fetch(...args));
+let page = 0, backendConnected = false, activeFile = null, forcedVisibleFile = null;
 let reviewTrail = [], trailIndex = -1;
 let previews = typeof englishAudioPreviews === 'undefined' ? {} : englishAudioPreviews;
 let applyingCorrections = false;
-try { reviews = JSON.parse(localStorage.getItem(reviewKey) || '{}'); } catch { $('message').textContent = 'Lokale Bewertungen konnten nicht geladen werden. Bitte Sicherung importieren.'; }
+try { reviewStore.read(); } catch { $('message').textContent = 'Lokale Bewertungen konnten nicht geladen werden. Bitte Sicherung importieren.'; }
 let metadata = typeof englishAudioMetadata === 'undefined' ? {} : englishAudioMetadata;
 let clips = Object.entries(englishAudioManifest).map(([text, file]) => ({text, file, voice: metadata[text]?.voice || englishAudioVoice}));
 for (const id of [...new Set(clips.map(c => c.voice.id))].sort()) { const o = new Option(id, id); $('voice').add(o); }
 
-function recordsToMap(records) { return Object.fromEntries(records.map(review => [review.file, review])); }
-function mergeMaps(...maps) {
-  const merged = {};
-  for (const map of maps) for (const [file, review] of Object.entries(map || {})) {
-    if (!merged[file] || (review.updatedAt || '') > (merged[file].updatedAt || '')) merged[file] = review;
-  }
-  return merged;
+function showConnected() {
+  $('backend-status').textContent = `Mit lokalem Backend verbunden · ${reviewStore.records().length} Bewertungen im Projekt gespeichert.`;
 }
-function saveLocal() {
-  try {
-    localStorage.setItem(reviewKey, JSON.stringify(reviews));
-    if (backendConnected) $('backend-status').textContent = `Mit lokalem Backend verbunden · ${Object.keys(reviews).length} Bewertungen im Projekt gespeichert.`;
-    return true;
-  } catch { $('message').textContent = 'Lokales Zwischenspeichern fehlgeschlagen.'; return false; }
-}
-async function syncReview(file) {
+async function saveReview(clip, change) {
+  const {review, saved} = reviewStore.edit(clip, change);
+  if (!review) return;
+  if (!saved) $('message').textContent = 'Lokales Zwischenspeichern fehlgeschlagen.';
   if (!backendConnected) return;
   try {
-    const response = await fetch('/api/review', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file,review:reviews[file] || null})});
-    if (!response.ok) throw Error((await response.json()).error || 'Speichern fehlgeschlagen');
+    const result = await reviewStore.sendReview(review);
+    if (backendConnected) showConnected();
+    if (result.updatedAt !== review.updatedAt || result.note !== review.note || result.status !== review.status) render();
   } catch (error) {
     backendConnected = false; $('generate-corrections').disabled = true;
     updateApplyButton();
     $('backend-status').textContent = `Backendverbindung verloren. Änderungen bleiben zunächst im Browser: ${error.message}`;
   }
 }
-function current(c) { const r = reviews[c.file]; return r?.text === c.text ? r : null; }
+function current(clip) { return reviewStore.current(clip); }
 function updateCatalogue(state) {
   if (!state.manifest) return;
   metadata = state.metadata || {};
@@ -84,9 +75,7 @@ function activate(file, record = true) {
 }
 function rateClip(clip, status) {
   const before = filtered(), oldIndex = before.findIndex(row => row.file === clip.file);
-  if (status === 'pending') delete reviews[clip.file];
-  else reviews[clip.file] = {text:clip.text,file:clip.file,status,note:current(clip)?.note || '',updatedAt:new Date().toISOString()};
-  saveLocal(); void syncReview(clip.file);
+  void saveReview(clip, {status});
   forcedVisibleFile = null;
   const after = filtered(), stillVisible = after.some(row => row.file === clip.file);
   const targetIndex = stillVisible ? oldIndex + 1 : oldIndex;
@@ -278,7 +267,7 @@ function render() {
     const reset = document.createElement('button'); reset.type='button'; reset.className='rating-reset'; reset.textContent='Zurücksetzen';
     reset.onclick=()=>{setActiveFile(c.file);rateClip(c,'pending');}; actions.append(reset); article.append(actions);
     note.onchange = () => {
-      if (reviews[c.file]) { reviews[c.file].note = note.value; reviews[c.file].updatedAt = new Date().toISOString(); saveLocal(); void syncReview(c.file); }
+      void saveReview(c, {note: note.value});
     };
     $('list').append(article);
   }
@@ -300,21 +289,15 @@ document.addEventListener('keydown', event => {
     if (clip) rateClip(clip,event.key==='ArrowRight'?'good':'bad');
   } else if (event.key === 'ArrowUp') { event.preventDefault(); goBack(); }
 });
-$('export').onclick = () => { const url = URL.createObjectURL(new Blob([JSON.stringify({version:1,reviews:Object.values(reviews)},null,2)],{type:'application/json'})); const a=document.createElement('a'); a.href=url; a.download='audio-reviews.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); };
+$('export').onclick = () => { const url = URL.createObjectURL(new Blob([JSON.stringify({version:1,reviews:reviewStore.records()},null,2)],{type:'application/json'})); const a=document.createElement('a'); a.href=url; a.download='audio-reviews.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); };
 $('import').onchange = async e => {
   try {
     const file = e.target.files[0]; if (!file) return;
     const data=JSON.parse(await file.text()); if(data.version !== 1 || !Array.isArray(data.reviews)) throw Error('Ungültiges Format');
-    const imported = {};
-    for(const r of data.reviews) {
-      if(!r || typeof r.text !== 'string' || !/^audio\/english\/[a-f0-9]{24}\.mp3$/.test(r.file) || !['good','bad'].includes(r.status) || typeof r.note !== 'string' || !Number.isFinite(Date.parse(r.updatedAt))) throw Error('Ungültige Bewertung');
-      imported[r.file] = r;
-    }
-    reviews = mergeMaps(reviews, imported); saveLocal();
+    if (!reviewStore.accept(data.reviews) && !backendConnected) throw Error('Lokales Zwischenspeichern fehlgeschlagen.');
     if (backendConnected) {
-      const response = await fetch('/api/reviews',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reviews:Object.values(imported)})});
-      const result=await response.json(); if(!response.ok) throw Error(result.error || 'Backend-Import fehlgeschlagen');
-      reviews=recordsToMap(result.reviews); saveLocal();
+      await reviewStore.sync();
+      showConnected();
     }
     render(); $('message').textContent=`Bewertungen importiert${backendConnected ? ' und im Projekt gespeichert' : ' (nur in diesem Browser)'}; ältere Aufnahmeversionen bleiben erhalten.`;
   } catch(err) { $('message').textContent=`Import fehlgeschlagen: ${err.message}`; }
@@ -323,6 +306,7 @@ $('import').onchange = async e => {
 $('generate-corrections').onclick = async () => {
   const button=$('generate-corrections'); button.disabled=true; $('message').textContent='Korrekturen für alle geflaggten Aufnahmen werden lokal erzeugt …';
   try {
+    await reviewStore.sync();
     const response=await fetch('/api/corrections',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     const result=await response.json(); if(!response.ok) throw Error(result.error || 'Erzeugen fehlgeschlagen');
     previews=result.previews; $('status').value='corrections'; page=0; activeFile=null; forcedVisibleFile=null; render(); $('message').textContent=result.message || 'Korrekturen erzeugt. Du kannst jede Aufnahme neben dem Original abspielen.';
@@ -333,11 +317,10 @@ $('apply-corrections').onclick = async () => {
   applyingCorrections = true; updateApplyButton();
   $('message').textContent = 'Freigegebene Korrekturen werden übernommen …';
   try {
-    const sync = await fetch('/api/reviews',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reviews:Object.values(reviews)})});
-    const synced = await sync.json(); if (!sync.ok) throw Error(synced.error || 'Bewertungen konnten nicht gespeichert werden.');
+    await reviewStore.sync();
     const response = await fetch('/api/apply-corrections',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deleteReplaced:$('delete-replaced').checked})});
     const result = await response.json(); if (!response.ok) throw Error(result.error || 'Übernahme fehlgeschlagen');
-    updateCatalogue(result); previews = result.previews; reviews = recordsToMap(result.reviews); saveLocal();
+    updateCatalogue(result); previews = result.previews; reviewStore.accept(result.reviews, {fromServer: true}); showConnected();
     page = 0; activeFile = null; forcedVisibleFile = null; reviewTrail = []; trailIndex = -1;
     $('status').value = Object.keys(previews).length ? 'corrections' : 'all';
     render(); $('message').textContent = `${result.message} Bereits geöffnete Lern-App-Seiten bitte neu laden.`;
@@ -345,22 +328,32 @@ $('apply-corrections').onclick = async () => {
   finally { applyingCorrections = false; updateApplyButton(); }
 };
 
-async function boot() {
+let connecting = false, firstConnection = true;
+async function connect() {
+  if (connecting) return;
+  connecting = true;
   try {
     const response=await fetch('/api/state'); if(!response.ok) throw Error('Backend nicht erreichbar');
-    const state=await response.json(); backendConnected=true; previews=state.previews || {};
+    const state=await response.json();
     updateCatalogue(state);
-    reviews=mergeMaps(reviews,recordsToMap(state.reviews || [])); saveLocal();
-    const sync=await fetch('/api/reviews',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reviews:Object.values(reviews)})});
-    const result=await sync.json(); if(!sync.ok) throw Error(result.error || 'Datenabgleich fehlgeschlagen');
-    reviews=recordsToMap(result.reviews); saveLocal();
-    $('backend-status').textContent=`Mit lokalem Backend verbunden · ${Object.keys(reviews).length} Bewertungen im Projekt gespeichert.`;
+    previews = state.previews || {};
+    reviewStore.accept(state.reviews || [], {fromServer: true});
+    await reviewStore.sync();
+    backendConnected = true;
+    showConnected();
     $('generate-corrections').disabled=false;
-    if (Object.keys(previews).length) $('status').value='corrections';
+    if (firstConnection && Object.keys(previews).length) $('status').value='corrections';
+    firstConnection = false;
   } catch {
     backendConnected=false;
+    $('generate-corrections').disabled = true;
     $('backend-status').textContent='Backend nicht verbunden. Starte node scripts/audio-review-server.cjs und öffne danach http://127.0.0.1:4177/audio-review.html.';
+  } finally {
+    connecting = false;
   }
   render();
 }
-boot();
+window.addEventListener?.('online', connect);
+window.addEventListener?.('focus', () => { if (!backendConnected) void connect(); });
+render();
+void connect();

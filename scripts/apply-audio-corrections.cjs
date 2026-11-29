@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
+const audioReviews = require('../Lern-App/audio-reviews.js');
 
 function readCatalogue(app) {
   const context = vm.createContext({});
@@ -14,16 +15,12 @@ function applyCorrections(app, reviews, previews, {deleteReplaced = false} = {})
   const handle = fs.openSync(lock, 'wx');
   try {
     const catalogue = readCatalogue(app), {manifest, metadata} = catalogue;
-    const latest = new Map();
-    for (const review of reviews) {
-      if (!latest.has(review.file) || review.updatedAt > latest.get(review.file).updatedAt) latest.set(review.file, review);
-    }
+    const latest = audioReviews.merge({}, reviews);
     const prepared = [];
     for (const [sourceFile, correction] of Object.entries(previews)) {
-      const review = latest.get(sourceFile);
-      if (review?.status !== 'good' || review.text !== correction.text || manifest[correction.text] !== sourceFile) continue;
-      if (!/^audio\/english\/[a-f0-9]{24}\.mp3$/.test(sourceFile) ||
-          !/^audio\/english\/review-previews\/[a-f0-9]{24}\.mp3$/.test(correction.previewFile || '')) throw Error('Ungültiger Audiopfad in einer Korrektur.');
+      const review = audioReviews.current(latest, {file: sourceFile, text: correction.text});
+      if (review?.status !== 'good' || manifest[correction.text] !== sourceFile) continue;
+      if (!/^audio\/english\/review-previews\/[a-f0-9]{24}\.mp3$/.test(correction.previewFile || '')) throw Error('Ungültiger Audiopfad in einer Korrektur.');
       if (!correction.voice?.signature || !['bf_emma','af_heart'].includes(correction.voice.id)) throw Error('Ungültige Stimme in einer Korrektur.');
       const buffer = fs.readFileSync(path.join(app, correction.previewFile));
       if (buffer.length <= 500 || !(buffer.subarray(0,3).toString() === 'ID3' || (buffer[0] === 255 && (buffer[1]&224) === 224))) throw Error(`Ungültige MP3-Korrektur: ${correction.text}`);
@@ -58,7 +55,7 @@ function applyCorrections(app, reviews, previews, {deleteReplaced = false} = {})
     const nextPreviews = {...previews}, nextReviews = [...reviews], warnings = [];
     for (const item of prepared) {
       delete nextPreviews[item.sourceFile];
-      nextReviews.push({...item.review,file:item.file,updatedAt:new Date().toISOString()});
+      nextReviews.push(audioReviews.edit(latest, {file: item.file, text: item.review.text}, {status: 'good', note: item.review.note}));
     }
     // The catalogue is already published; cleanup failures must not undo valid audio.
     for (const [name, source] of [

@@ -1,9 +1,8 @@
 let englishPlayback = null;
-let englishAudioAdvance = null;
 let englishLastAudio = null;
 const englishAudioReportsPending = new Set();
 const englishAudioReportedFiles = new Set();
-const englishAudioReviewKey = 'lernlabor-audio-reviews-v1';
+const englishAudioReviewStore = audioReviewStorage.open(() => localStorage, (...args) => fetch(...args));
 
 function renderEnglishAudioReport() {
   return `<div class="english-audio-report" id="audio-report-panel" hidden><button class="hint-button" type="button" id="audio-report-button" disabled>Audio melden</button><span id="audio-report-target">Höre eine Aufnahme an, um sie zu melden.</span><p id="audio-report-status" role="status"></p></div>`;
@@ -14,8 +13,8 @@ function updateEnglishAudioReport(message = '') {
   if (!button) return;
   let reported = englishAudioReportedFiles.has(englishLastAudio?.file);
   try {
-    const reviews = JSON.parse(localStorage.getItem(englishAudioReviewKey) || '{}');
-    reported ||= reviews?.[englishLastAudio?.file]?.status === 'bad';
+    const stored = englishAudioReviewStore.read();
+    reported = audioReviews.current(stored, englishLastAudio)?.status === 'bad' || reported;
   } catch {}
   button.disabled = !englishLastAudio || reported || englishAudioReportsPending.has(englishLastAudio.file);
   button.textContent = reported ? 'Audio gemeldet' : 'Audio melden';
@@ -32,21 +31,17 @@ async function reportEnglishAudio() {
   englishAudioReportsPending.add(clip.file);
   updateEnglishAudioReport('Audio wird gemeldet …');
   let savedLocally = false;
-  const review = {...clip,status:'bad',note:'In LernLabor als fehlerhaft gemeldet.',updatedAt:new Date().toISOString()};
-  try {
-    const stored = JSON.parse(localStorage.getItem(englishAudioReviewKey) || '{}');
-    if (!stored || Array.isArray(stored) || typeof stored !== 'object') throw Error('Ungültige lokale Bewertungen.');
-    if (typeof stored[clip.file]?.note === 'string' && stored[clip.file].note) review.note = stored[clip.file].note;
-    stored[clip.file] = review;
-    localStorage.setItem(englishAudioReviewKey, JSON.stringify(stored));
-    savedLocally = true;
-  } catch {}
   let message;
   try {
-    const response = await fetch('/api/review', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:clip.file,review})});
-    if (!response.ok) throw Error('Backend nicht erreichbar');
-    englishAudioReportedFiles.add(clip.file);
-    message = 'Audio gemeldet. Nach Neuladen von Audio Review erscheint diese Aufnahme als schlecht.';
+    const {review, saved: stored} = englishAudioReviewStore.edit(clip, {status: 'bad', report: true});
+    savedLocally = stored;
+    const saved = await englishAudioReviewStore.sendReview(review);
+    if (saved.status === 'bad' && saved.text === clip.text) {
+      englishAudioReportedFiles.add(clip.file);
+      message = 'Audio gemeldet. Nach Neuladen von Audio Review erscheint diese Aufnahme als schlecht.';
+    } else {
+      message = 'Für diese Aufnahme liegt bereits eine neuere Bewertung vor.';
+    }
   } catch {
     message = savedLocally
       ? 'Audio auf diesem Gerät gemeldet. Öffne Audio Review im selben Browser, um die Meldung zu bearbeiten.'
@@ -69,7 +64,6 @@ function englishAudioStatus(message) {
 function stopEnglishAudio() {
   const playback = englishPlayback;
   englishPlayback = null;
-  englishAudioAdvance = null;
   if (playback?.timer && typeof window !== "undefined") window.clearTimeout(playback.timer);
   if (playback?.audio) {
     playback.audio.onended = null;
@@ -80,14 +74,18 @@ function stopEnglishAudio() {
   document.querySelectorAll(".is-speaking").forEach(element => element.classList.remove("is-speaking"));
 }
 
+function whenEnglishAudioFinishes(callback) {
+  if (englishPlayback) englishPlayback.onFinished = callback;
+  else callback();
+}
+
 function speakEnglish(textOrParts) {
   const parts = (Array.isArray(textOrParts) ? textOrParts : [textOrParts]).map(englishAudioKey).filter(Boolean);
   // Fail closed: neither arbitrary input nor unmarked German text can be spoken.
   if (!parts.length || parts.some(text => !englishAudioTexts.has(text))) return;
-  const pendingAdvance = englishAudioAdvance;
+  const onFinished = englishPlayback?.onFinished;
   stopEnglishAudio();
-  englishAudioAdvance = pendingAdvance;
-  const playback = { audio: null, timer: null, index: 0 };
+  const playback = { audio: null, timer: null, index: 0, onFinished };
   englishPlayback = playback;
 
   const finish = () => {
@@ -95,9 +93,7 @@ function speakEnglish(textOrParts) {
     if (playback.timer && typeof window !== "undefined") window.clearTimeout(playback.timer);
     englishPlayback = null;
     document.querySelectorAll(".is-speaking").forEach(element => element.classList.remove("is-speaking"));
-    const advance = englishAudioAdvance;
-    englishAudioAdvance = null;
-    if (advance) advance();
+    playback.onFinished?.();
   };
   const next = () => {
     if (englishPlayback !== playback) return;

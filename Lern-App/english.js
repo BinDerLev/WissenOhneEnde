@@ -5,7 +5,11 @@ const englishPools = { 3: {}, 4: {}, 5: {}, 6: {} };
 
 function addEnglishTopic(grade, mode, title, explanation, cards, skill = "en-words") {
   englishPools[grade][mode] = cards;
-  englishCurriculum[grade].push({ title, mode, skill, icon: "EN", description: explanation, explanation, difficulty: grade < 5 ? "easy" : "medium" });
+  // Der Modus benennt dauerhaft den Aufgabenpool und seine Sprach- und Bilddaten.
+  englishCurriculum[grade].push({
+    id: `english:${grade}:${mode}`, subject: "english", grade, title, mode, skill, icon: "EN",
+    description: explanation, explanation, difficulty: grade < 5 ? "easy" : "medium"
+  });
 }
 
 function englishVocabulary(grade, mode, title, entries) {
@@ -585,15 +589,15 @@ englishChoices(6, "texts-media", "Quellen prüfen und Texte überarbeiten", "Pr�
   ["Du lernst neue Wendungen. Welche Anwendung hilft beim Behalten?", "Sie in einer eigenen passenden Nachricht verwenden.", "Sie nur einmal flüchtig ansehen.", "Ihre Bedeutung grundsätzlich ignorieren."]
 ], "en-reading");
 
-function makeEnglishQuestion(topic) {
-  const pool = englishPools[progress.grade]?.[topic.mode];
-  if (!pool) throw new Error(`Unbekanntes Englischthema: ${progress.grade}/${topic.mode}`);
+function makeEnglishQuestion({ grade, mode }) {
+  const pool = englishPools[grade]?.[mode];
+  if (!pool) throw new Error(`Unbekanntes Englischthema: ${grade}/${mode}`);
   const card = pickRandom(pool);
   const { choices, ...question } = card;
   const options = choices ? shuffled([...new Set(choices)].filter(choice => choice !== card.answer)).slice(0, 3) : null;
   return {
     ...question,
-    key: card.key || `en:${progress.grade}:${topic.mode}:${pool.indexOf(card)}`,
+    key: card.key || `en:${grade}:${mode}:${pool.indexOf(card)}`,
     ...(options ? { options: shuffled([card.answer, ...options]) } : {})
   };
 }

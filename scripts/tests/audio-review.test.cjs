@@ -3,7 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const {test} = require('node:test');
-const source = fs.readFileSync(path.resolve(__dirname, '../../Lern-App/audio-review.js'), 'utf8');
+const sources = ['audio-reviews.js', 'audio-review-storage.js', 'audio-review.js'].map(file =>
+  fs.readFileSync(path.resolve(__dirname, '../../Lern-App', file), 'utf8'));
 
 function editor(duration = 2, correction = {}, manifest = null) {
   const elements = [], ids = {}, frames = new Map(), requests = [], listeners = {};
@@ -43,8 +44,7 @@ function editor(duration = 2, correction = {}, manifest = null) {
     englishAudioPreviews:correction === null ? {} : {[file]:{previewFile:'preview.mp3',voice:{id:'bf_emma'},...correction}},
     fetch:(url, options)=>{if(url!=='/api/clip')return new Promise(()=>{});requests.push(JSON.parse(options.body));return Promise.resolve({ok:true,json:async()=>({previews:{}})});}, requestAnimationFrame:fn=>{frames.set(++frame,fn);return frame;},
     cancelAnimationFrame:id=>frames.delete(id), window:{}, console});
-  vm.runInContext(source, context);
-  vm.runInContext('render()', context);
+  for (const source of sources) vm.runInContext(source, context);
   const get = name => elements.find(el => el.className === name);
   const audio = get('clip-preview-source'); if (audio) { audio.duration = duration; audio.onloadedmetadata(); }
   const key = (key, editing = false) => { const event = {key,target:{closest:selector=>typeof editing === 'string' ? selector.split(',').includes(editing) : editing},preventDefault(){this.prevented=true;}}; listeners.keydown(event); return event; };
@@ -127,11 +127,11 @@ for (const status of ['all', 'pending']) test(`originals support playback, ratin
   assert.equal(key('Enter').prevented, true);
   assert.equal(selected().querySelector('.original-audio').paused, false);
   key('ArrowRight');
-  assert.equal(vm.runInContext(`reviews[${JSON.stringify(manifest.Alpha)}].status`, context), 'good');
+  assert.equal(vm.runInContext(`current({file:${JSON.stringify(manifest.Alpha)},text:"Alpha"}).status`, context), 'good');
   assert.equal(selected().dataset.file, manifest.Beta);
   assert.equal(selected().scrolled, true);
   key('ArrowLeft');
-  assert.equal(vm.runInContext(`reviews[${JSON.stringify(manifest.Beta)}].status`, context), 'bad');
+  assert.equal(vm.runInContext(`current({file:${JSON.stringify(manifest.Beta)},text:"Beta"}).status`, context), 'bad');
   assert.equal(selected().dataset.file, manifest.Gamma);
   key('ArrowUp');
   assert.equal(selected().dataset.file, manifest.Beta);
@@ -140,7 +140,7 @@ for (const status of ['all', 'pending']) test(`originals support playback, ratin
   assert.equal(document.querySelectorAll('article').filter(el=>el.classList.contains('active-review')).length, 1);
   const event = key('ArrowLeft', true);
   assert.equal(event.prevented, undefined);
-  assert.equal(vm.runInContext(`reviews[${JSON.stringify(manifest.Alpha)}].status`, context), 'good');
+  assert.equal(vm.runInContext(`current({file:${JSON.stringify(manifest.Alpha)},text:"Alpha"}).status`, context), 'good');
 });
 
 test('keyboard navigation crosses pages and Enter still prefers an available correction', () => {
@@ -179,7 +179,7 @@ test('apply button publishes approved corrections with the chosen cleanup option
   const {context,document} = editor();
   const file = 'audio/english/111111111111111111111111.mp3';
   const nextFile = 'audio/english/222222222222222222222222.mp3';
-  vm.runInContext(`backendConnected=true; reviews[${JSON.stringify(file)}]={text:'Hello',file:${JSON.stringify(file)},status:'good'}; render()`,context);
+  vm.runInContext(`backendConnected=true; reviewStore.edit({text:'Hello',file:${JSON.stringify(file)}}, {status:'good'}); render()`,context);
   const button = document.getElementById('apply-corrections');
   assert.equal(button.disabled,false); assert.equal(button.textContent,'Übernehmen (1)');
   document.getElementById('delete-replaced').checked = true;
@@ -188,7 +188,7 @@ test('apply button publishes approved corrections with the chosen cleanup option
     calls.push({url,body:JSON.parse(options.body)});
     return {ok:true,json:async()=>url==='/api/reviews' ? {reviews:[]} : {
       manifest:{Hello:nextFile},voice:{id:'bf_emma'},metadata:{},previews:{},
-      reviews:[{text:'Hello',file:nextFile,status:'good'}],message:'1 Korrektur übernommen.'
+      reviews:[{text:'Hello',file:nextFile,status:'good',note:'',updatedAt:'2026-11-18T10:00:00Z'}],message:'1 Korrektur übernommen.'
     }};
   };
   await button.onclick();

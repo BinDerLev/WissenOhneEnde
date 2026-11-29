@@ -259,27 +259,10 @@
     return easier > next ? easier : null;
   }
 
-  // Profilabhängige Umplanung: beantwortete Aufgaben und eine begonnene
-  // Wiederholung bleiben erhalten, nur Unbeantwortetes folgt dem neuen Profil.
-  function replan(profile, plan, options = {}) {
-    const { questions, position, firstAttempts, previousRound } = plan;
-    const firstNew = position + (firstAttempts[position] === null ? 0 : 1);
-    if (firstNew === questions.length) return null;
-    return {
-      firstNew,
-      questions: selectQuestions(profile, questions.length - firstNew, {
-        previousRound,
-        prefix: questions.slice(0, firstNew),
-        now: options.now ?? Date.now(),
-        random: options.random ?? Math.random
-      })
-    };
-  }
-
   global.LernMultiplication = {
     FLUENCY_MS, WINDOW, WEEK_MS, ROUND_MIX, RATINGS,
     key, assess, normalizeProfile, averageTenths, statFor,
     createTimer, syncTimer, markAssisted, measureTimer,
-    recordAttempt, selectQuestions, replan, pullForwardWarmup
+    recordAttempt, selectQuestions, pullForwardWarmup
   };
 })(globalThis);

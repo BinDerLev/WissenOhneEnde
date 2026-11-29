@@ -16,10 +16,12 @@ function player({backend = true, storage = true} = {}) {
   const manifest = {Alpha:`audio/english/${'1'.repeat(24)}.mp3`,Beta:`audio/english/${'2'.repeat(24)}.mp3`};
   const context = vm.createContext({document,Date,englishAudioManifest:manifest,englishAudioTexts:new Set(Object.keys(manifest)),englishAudioKey:text=>text,
     localStorage:{getItem:key=>stored.get(key)||null,setItem(key,value){if(!storage)throw Error('quota');stored.set(key,value);}},
-    fetch:async(url,options)=>{requests.push({url,body:JSON.parse(options.body)});return {ok:backend};},
+    fetch:async(url,options)=>{requests.push({url,body:JSON.parse(options.body)});return {ok:backend,json:async()=>({})};},
     window:{Audio:class {constructor(){recordings.push(this);}play(){return Promise.resolve();}pause(){}}}
   });
-  vm.runInContext(fs.readFileSync(path.resolve(__dirname,'../../Lern-App/english-audio.js'),'utf8'),context);
+  for (const file of ['audio-reviews.js', 'audio-review-storage.js', 'english-audio.js']) {
+    vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../../Lern-App', file), 'utf8'), context);
+  }
   return {context,elements,stored,requests,recordings,manifest};
 }
 
@@ -76,7 +78,7 @@ test('failed persistence allows retry and a late response never changes the newl
   context.fetch = ()=>new Promise(done=>{resolve=done;});
   const pending = context.reportEnglishAudio();
   context.speakEnglish('Beta');
-  resolve({ok:true}); await pending;
+  resolve({ok:true,json:async()=>({})}); await pending;
   assert.equal(elements.get('#audio-report-target').textContent,'Zuletzt angehört: Beta');
   assert.equal(elements.get('#audio-report-status').textContent,'');
   assert.equal(elements.get('#audio-report-button').disabled,false);

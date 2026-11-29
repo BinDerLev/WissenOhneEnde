@@ -161,7 +161,6 @@ const gameCatalog = [
     }
 ];
 
-const progressStorageKey = 'gamehub-progress-v1';
 const favoritesStorageKey = 'gamehub-favorites-v1';
 const validGameIds = new Set(gameCatalog.map(game => game.id));
 const gameIdByHref = new Map(gameCatalog.map(game => [game.href, game.id]));
@@ -207,53 +206,8 @@ function normalizeGameKey(entry) {
     return gameIdByHref.get(entry) || null;
 }
 
-function latestTimestamp(first, second) {
-    if (!first) return second;
-    if (!second) return first;
-    return Date.parse(second) > Date.parse(first) ? second : first;
-}
-
-function readProgress() {
-    const raw = readLocalStorage(progressStorageKey);
-    if (!raw) return { totalPlays: 0, games: {}, recent: [] };
-    try {
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-            throw new Error('Ungültiges Fortschrittsformat');
-        }
-        const games = {};
-        Object.entries(parsed.games && typeof parsed.games === 'object' ? parsed.games : {}).forEach(([key, value]) => {
-            const id = normalizeGameKey(key);
-            if (!id || !value || typeof value !== 'object') return;
-            const count = Number(value.count);
-            if (!Number.isFinite(count) || count < 0) return;
-            const lastPlayed = typeof value.lastPlayed === 'string' && Number.isFinite(Date.parse(value.lastPlayed))
-                ? value.lastPlayed
-                : '';
-            // Alte Pfade und neue IDs können dasselbe Spiel beschreiben;
-            // der höhere Zähler und der jüngste Zeitstempel gewinnen.
-            const existing = games[id];
-            games[id] = {
-                count: Math.max(existing ? existing.count : 0, Math.floor(count)),
-                lastPlayed: latestTimestamp(existing ? existing.lastPlayed : '', lastPlayed)
-            };
-        });
-        const recent = Array.isArray(parsed.recent)
-            ? [...new Set(parsed.recent.map(normalizeGameKey).filter(Boolean))].slice(0, gameCatalog.length)
-            : [];
-        const totalPlays = Number(parsed.totalPlays);
-        return {
-            totalPlays: Number.isFinite(totalPlays) && totalPlays >= 0 ? Math.floor(totalPlays) : 0,
-            games,
-            recent
-        };
-    } catch (error) {
-        console.warn('GameHub-Fortschritt konnte nicht gelesen werden; Standardwerte werden verwendet.', error);
-        return { totalPlays: 0, games: {}, recent: [] };
-    }
-}
-
-let gameProgress = readProgress();
+const gameLaunch = GameLaunch.create({ coins: LernCoins, normalizeGameKey, gameCount: gameCatalog.length });
+const gameProgress = gameLaunch.progress;
 
 function readFavorites() {
     const raw = readLocalStorage(favoritesStorageKey);
@@ -274,14 +228,6 @@ function saveFavorites() {
         localStorage.setItem(favoritesStorageKey, JSON.stringify([...favoriteGames]));
     } catch (error) {
         console.warn('GameHub-Favoriten konnten nicht gespeichert werden.', error);
-    }
-}
-
-function saveProgress() {
-    try {
-        localStorage.setItem(progressStorageKey, JSON.stringify(gameProgress));
-    } catch (error) {
-        console.warn('GameHub-Fortschritt konnte nicht gespeichert werden.', error);
     }
 }
 
@@ -332,18 +278,6 @@ function renderProgress() {
             </a></li>
         `).join('')
         : '<li class="progress-empty">Deine zuletzt gespielten Games erscheinen hier.</li>';
-}
-
-function recordGameLaunch(id) {
-    const game = gameCatalog.find(item => item.id === id);
-    if (!game) return;
-    const timestamp = new Date().toISOString();
-    const current = gameProgress.games[id] || { count: 0, lastPlayed: '' };
-    gameProgress.games[id] = { count: current.count + 1, lastPlayed: timestamp };
-    gameProgress.totalPlays += 1;
-    gameProgress.recent = [id, ...gameProgress.recent.filter(item => item !== id)].slice(0, gameCatalog.length);
-    saveProgress();
-    renderProgress();
 }
 
 function escapeHTML(value) {
@@ -587,14 +521,6 @@ if (document.readyState !== 'loading') {
 
 const platformLockedNotice = document.getElementById('platformLockedNotice');
 
-// Kompatibilitätsschlüssel dürfen ihre Fehler weder Behandlung noch
-// Navigation abbrechen.
-function safeSetItem(key, value) {
-    try {
-        localStorage.setItem(key, value);
-    } catch (error) {}
-}
-
 // Anzeige und Sperre folgen stets dem Stand aus dem gemeinsamen Modul,
 // damit Laden, Spielstart und spätere Aktualisierungen dieselbe
 // Entscheidung treffen.
@@ -624,25 +550,13 @@ window.addEventListener('storage', refreshPlatformLock);
 window.addEventListener('focus', refreshPlatformLock);
 
 function handleGameLaunch(event, link) {
-    // Der Klick entscheidet anhand des Ergebnisses der aktuellen Abbuchung;
-    // der Stand wird erneut berechnet, weil er sich seit dem Rendern
-    // geändert haben kann.
-    const spendResult = LernCoins.spendCoin();
-    if (!spendResult.ok) {
+    const result = gameLaunch.start(link.dataset.gameHref);
+    if (!result.ok) {
         event.preventDefault();
-        LernCoins.lockPlatform();
-        window.location.href = '../Lern-App/index.html';
+        if (result.reason !== 'unknown-game') window.location.href = 'Lern-App/index.html';
         return;
     }
-    const game = gameCatalog.find(item => item.href === link.dataset.gameHref);
-    if (game) recordGameLaunch(game.id);
-    const remaining = LernCoins.readBalance();
-    if (remaining !== null && remaining <= 0) {
-        // Auch die letzte Münze öffnet das Spiel. Der Lernfortschritt wird
-        // zurückgesetzt, damit die Lern-App wieder Münzen vergibt; die
-        // Sperre setzt der nächste GameHub-Aufruf.
-        safeSetItem('gamehub-lern-app-progress', JSON.stringify([]));
-    }
+    renderProgress();
 }
 
 // Beide Klickwege laufen über dieselbe Startentscheidung; der Delegationshörer

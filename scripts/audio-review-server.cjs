@@ -7,6 +7,7 @@ const os = require('node:os');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
 const {spawn} = require('node:child_process');
+const audioReviews = require('../Lern-App/audio-reviews.js');
 
 const root = path.resolve(__dirname, '..');
 const app = path.join(root, 'Lern-App');
@@ -19,29 +20,12 @@ let generating = false;
 function readStore() {
   try {
     const data = JSON.parse(fs.readFileSync(storePath, 'utf8'));
-    return data && data.version === 1 && Array.isArray(data.reviews) ? data.reviews : [];
+    if (data?.version !== 1 || !Array.isArray(data.reviews)) throw Error('Ungültiges Bewertungsformat.');
+    return audioReviews.merge({}, data.reviews);
   } catch (error) {
-    if (error.code !== 'ENOENT') console.error(`Could not read local review data: ${error.message}`);
-    return [];
+    if (error.code === 'ENOENT') return {};
+    throw error;
   }
-}
-
-function validReview(review) {
-  return review && typeof review.text === 'string'
-    && /^audio\/english\/[a-f0-9]{24}\.mp3$/.test(review.file)
-    && ['good', 'bad'].includes(review.status)
-    && typeof review.note === 'string'
-    && Number.isFinite(Date.parse(review.updatedAt));
-}
-
-function mergeReviews(existing, incoming) {
-  const merged = new Map(existing.map(review => [review.file, review]));
-  for (const review of incoming) {
-    if (!validReview(review)) throw new Error('Ungültige Bewertung im Request.');
-    const previous = merged.get(review.file);
-    if (!previous || review.updatedAt > previous.updatedAt) merged.set(review.file, review);
-  }
-  return [...merged.values()];
 }
 
 function writeStore(reviews) {
@@ -163,7 +147,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname === '/api/state' && req.method === 'GET') {
       const {readCatalogue} = require(path.join(__dirname, 'apply-audio-corrections.cjs'));
-      return send(res, 200, {...readCatalogue(app), reviews: readStore(), previews: readPreviews()});
+      return send(res, 200, {...readCatalogue(app), reviews: Object.values(readStore()), previews: readPreviews()});
     }
     if (url.pathname === '/api/apply-corrections' && req.method === 'POST') {
       const body = await readJson(req);
@@ -172,32 +156,35 @@ const server = http.createServer(async (req, res) => {
       generating = true;
       try {
         const {applyCorrections} = require(path.join(__dirname, 'apply-audio-corrections.cjs'));
-        const result = applyCorrections(app, readStore(), readPreviews(), {deleteReplaced:body.deleteReplaced === true});
+        const result = applyCorrections(app, Object.values(readStore()), readPreviews(), {deleteReplaced:body.deleteReplaced === true});
         return send(res, 200, {...result,message:`${result.applied} Korrekturen übernommen. ${result.deleted} ersetzte Originaldateien gelöscht.${result.warnings.length ? ' '+result.warnings.join(' ') : ''}`});
       } finally { generating = false; }
     }
     if (url.pathname === '/api/reviews' && req.method === 'POST') {
       const body = await readJson(req);
       if (!Array.isArray(body.reviews)) return send(res, 400, {error: 'reviews must be an array'});
-      const reviews = mergeReviews(readStore(), body.reviews);
+      const reviews = Object.values(audioReviews.merge(readStore(), body.reviews));
       writeStore(reviews);
       return send(res, 200, {reviews});
     }
     if (url.pathname === '/api/review' && req.method === 'POST') {
       const body = await readJson(req);
-      if (!/^audio\/english\/[a-f0-9]{24}\.mp3$/.test(body.file || '')) return send(res, 400, {error: 'Invalid recording path'});
+      if (!audioReviews.isRecording(body.file)) return send(res, 400, {error: 'Invalid recording path'});
       if (body.voice !== undefined && !['bf_emma','af_heart'].includes(body.voice)) return send(res, 400, {error: 'Ungültige Stimme.'});
       if (body.speed !== undefined && (!Number.isFinite(body.speed) || body.speed < 0.7 || body.speed > 1.2)) return send(res, 400, {error: 'Tempo muss zwischen 0,7 und 1,2 liegen.'});
       if (body.spokenText !== undefined && (typeof body.spokenText !== 'string' || !body.spokenText.trim() || body.spokenText.length > 2000)) return send(res, 400, {error: 'Sprechtext muss 1 bis 2000 Zeichen enthalten.'});
       for (const [key, label] of [['clipStartSeconds','Anfang'],['clipEndSeconds','Ende']]) if (body[key] !== undefined && (!Number.isFinite(body[key]) || body[key] < 0 || body[key] > 30)) return send(res, 400, {error: `${label} abschneiden: Wert muss zwischen 0 und 30 Sekunden liegen.`});
       let reviews = readStore();
-      if (body.review === null) reviews = reviews.filter(review => review.file !== body.file);
-      else {
-        if (!validReview(body.review) || body.review.file !== body.file) return send(res, 400, {error: 'Invalid review'});
-        reviews = mergeReviews(reviews, [body.review]);
+      const existing = reviews[body.file];
+      const review = body.review === null && existing
+        ? audioReviews.edit(reviews, existing, {status: 'pending'})
+        : body.review;
+      if (review !== null) {
+        if (!audioReviews.valid(review) || review.file !== body.file) return send(res, 400, {error: 'Invalid review'});
+        reviews = audioReviews.merge(reviews, [review]);
       }
-      writeStore(reviews);
-      return send(res, 200, {ok: true});
+      writeStore(Object.values(reviews));
+      return send(res, 200, {ok: true, review: reviews[body.file] || null});
     }
     if (url.pathname === '/api/previews' && req.method === 'POST') {
       if (generating) return send(res, 409, {error: 'Vorschauen werden bereits erzeugt.'});
@@ -205,7 +192,7 @@ const server = http.createServer(async (req, res) => {
       if (!Number.isInteger(limit) || limit < 1 || limit > 30) return send(res, 400, {error: 'limit must be between 1 and 30'});
       generating = true;
       try {
-        const result = await generatePreviews(readStore(), {limit});
+        const result = await generatePreviews(Object.values(readStore()), {limit});
         return send(res, 200, {previews: result.previews, message: result.output.trim()});
       } finally { generating = false; }
     }
@@ -213,7 +200,7 @@ const server = http.createServer(async (req, res) => {
       if (generating) return send(res, 409, {error: 'Korrekturen werden bereits erzeugt.'});
       generating = true;
       try {
-        const result = await generatePreviews(readStore(), {all: true});
+        const result = await generatePreviews(Object.values(readStore()), {all: true});
         return send(res, 200, {previews: result.previews, message: result.output.trim()});
       } finally { generating = false; }
     }
@@ -221,7 +208,7 @@ const server = http.createServer(async (req, res) => {
       if (generating) return send(res, 409, {error: 'Eine Korrektur wird bereits erzeugt.'});
       const body = await readJson(req);
       if (!/^audio\/english\/[a-f0-9]{24}\.mp3$/.test(body.file || '')) return send(res, 400, {error: 'Invalid recording path'});
-      const reviews = readStore();
+      const reviews = Object.values(readStore());
       if (!reviews.some(review => review.file === body.file && review.status === 'bad')) return send(res, 404, {error: 'Clip ist nicht als schlecht markiert.'});
       generating = true;
       try {

@@ -4,10 +4,8 @@ const vm = require("node:vm");
 const path = require("node:path");
 
 const root = path.join(__dirname, "..");
-const learningAppPath = path.join(root, "Lern-App", "script.js");
 const learningAppHtmlPath = path.join(root, "Lern-App", "index.html");
 const gameHubPath = path.join(root, "gamehub", "script.js");
-const learningAppSource = fs.readFileSync(learningAppPath, "utf8");
 const learningAppHtml = fs.readFileSync(learningAppHtmlPath, "utf8");
 const gameHubSource = fs.readFileSync(gameHubPath, "utf8");
 
@@ -185,11 +183,41 @@ function createLearningContext(storageValues = {}, storageOverride = null) {
   });
   const clock = { now: 0 };
   context.performance = { now: () => clock.now };
-  for (const file of ["shared/coins.js", path.join("Lern-App", "multiplication.js"), path.join("Lern-App", "questions.js"), path.join("Lern-App", "english.js"), path.join("Lern-App", "english-speech.js"), path.join("Lern-App", "english-images.js"), path.join("Lern-App", "english-audio-manifest.js"), path.join("Lern-App", "english-audio.js")]) {
-    new vm.Script(fs.readFileSync(path.join(root, file), "utf8"), { filename: file }).runInContext(context);
+  for (const [, src] of learningAppHtml.matchAll(/<script defer src="([^"?]+)(?:\?[^"]*)?"/g)) {
+    const file = path.resolve(path.dirname(learningAppHtmlPath), src);
+    new vm.Script(fs.readFileSync(file, "utf8"), { filename: file }).runInContext(context);
   }
-  new vm.Script(learningAppSource, { filename: learningAppPath }).runInContext(context);
+  context.startTopicAt = index => context.startLesson(vm.runInContext("currentTopics()", context)[index].id);
+  context.startPractice = () => {
+    if (!vm.runInContext("activeLesson.started", context)) {
+      getElement("#start-exercises-button").listeners.get("click").at(-1)();
+    }
+  };
+  vm.runInContext(`
+    function prepareQuestion(question) {
+      LernLessonSession.leave(activeLesson);
+      const topic = currentTopics()[0];
+      activeLesson = LernLessonSession.create({ topic, questions: [question], previousRound: new Set(), started: true });
+    }
+  `, context);
   return { context, localStorage, clipboardTexts, dispatchKeyDown, elements, clock };
+}
+
+function finishCurrentLesson(context, firstTryCorrect = Infinity) {
+  const matchMedia = context.window.matchMedia;
+  context.window.matchMedia = () => ({ matches: true });
+  try {
+    context.startPractice();
+    vm.runInContext(`
+      for (let index = 0; index < activeLesson.questions.length; index += 1) {
+        const { answer } = activeLesson.questions[index];
+        if (index >= ${firstTryCorrect}) checkAnswer(null, "definitely wrong");
+        checkAnswer(null, Array.isArray(answer) ? answer[0] : answer);
+      }
+    `, context);
+  } finally {
+    context.window.matchMedia = matchMedia;
+  }
 }
 
 function createGameHubContext(storageValues = {}, storageOverride = null) {
@@ -270,6 +298,7 @@ function createGameHubContext(storageValues = {}, storageOverride = null) {
     setTimeout() {}
   });
   new vm.Script(fs.readFileSync(path.join(root, "shared", "coins.js"), "utf8"), { filename: "coins.js" }).runInContext(context);
+  new vm.Script(fs.readFileSync(path.join(root, "gamehub", "game-launch.js"), "utf8"), { filename: "game-launch.js" }).runInContext(context);
   new vm.Script(gameHubSource, { filename: gameHubPath }).runInContext(context);
   return {
     context,
@@ -396,18 +425,16 @@ test("completing a lesson records progress and awards one playable coin", () => 
     "mathekompass-progress": JSON.stringify(savedProgress),
     "gamehub-coin-balance": "2"
   });
-  vm.runInContext(
-    "activeLesson = { topic: germanCurriculum[3][0], topicIndex: 0, questions: Array(6).fill({}), correct: 4 }; finishLesson();",
-    context
-  );
+  vm.runInContext('startLesson("german:3:spelling");', context);
+  finishCurrentLesson(context, 4);
   const progress = vm.runInContext("progress", context);
   const persisted = JSON.parse(localStorage.getItem("mathekompass-progress"));
 
   assert.equal(progress.completed, 3);
-  assert.equal(progress.topics["german-3-0"], 1);
+  assert.equal(progress.topics["german:3:spelling"], 1);
   assert.equal(progress.sessions.length, 1);
   assert.equal(progress.sessions[0].correct, 4);
-  assert.equal(progress.sessions[0].total, 6);
+  assert.equal(progress.sessions[0].total, 8);
   assert.equal(Number.isNaN(Date.parse(progress.sessions[0].completedAt)), false);
   assert.equal(persisted.completed, 3);
   assert.equal(localStorage.getItem("gamehub-coin-balance"), "3");
@@ -415,13 +442,14 @@ test("completing a lesson records progress and awards one playable coin", () => 
   assert.equal(localStorage.getItem("gamehub-lern-app-unlocked"), "true");
 });
 
-test("points reward first answers and corrections once and survive leaving and reloading", () => {
+test("points reward first answers and corrections once and survive leaving and reloading", async () => {
   const { context, localStorage, elements } = createLearningContext();
-  vm.runInContext('startLesson(0); checkAnswer(null, String(activeLesson.questions[0].answer));', context);
+  vm.runInContext('startTopicAt(0); startPractice(); checkAnswer(null, String(activeLesson.questions[0].answer));', context);
   assert.equal(vm.runInContext("progress.points", context), 2);
   assert.equal(vm.runInContext("activeLesson.points", context), 2);
   vm.runInContext('checkAnswer(null, String(activeLesson.questions[0].answer)); nextQuestion();', context);
   assert.equal(vm.runInContext("progress.points", context), 2, "submitting a resolved answer must not award more points");
+  await flushAsync();
   vm.runInContext('checkAnswer(null, String(activeLesson.questions[1].answer + 1000));', context);
   assert.equal(vm.runInContext("progress.points", context), 2, "the first mistake must not award a point");
   assert.equal(JSON.parse(localStorage.getItem("mathekompass-progress")).points, 2);
@@ -437,10 +465,11 @@ test("points reward first answers and corrections once and survive leaving and r
   assert.equal(vm.runInContext("activeLesson.correct", context), 1, "corrections preserve first-attempt statistics");
   assert.equal(elements.get("#progress-track").getAttribute("aria-valuenow"), "2");
   assert.equal(elements.get('.progress-segment[data-question="1"]').classList.contains("is-trying"), true, "a corrected task keeps its is-trying marker");
-  vm.runInContext('nextQuestion(); checkAnswer(null, ""); checkAnswer(null, "abc"); checkAnswer(null, "1/0");', context);
+  await flushAsync();
+  vm.runInContext('checkAnswer(null, ""); checkAnswer(null, "abc"); checkAnswer(null, "1/0");', context);
   assert.equal(vm.runInContext("progress.points", context), 3);
   assert.equal(vm.runInContext("activeLesson.firstAttempts[2]", context), null, "invalid numbers must not count as attempts");
-  vm.runInContext("renderDashboard(); startLesson(0);", context);
+  vm.runInContext("renderDashboard(); startTopicAt(0);", context);
   assert.equal(vm.runInContext("activeLesson.points", context), 0);
   assert.equal(vm.runInContext("progress.points", context), 3);
   const restored = createLearningContext({ "mathekompass-progress": localStorage.getItem("mathekompass-progress") });
@@ -448,16 +477,18 @@ test("points reward first answers and corrections once and survive leaving and r
   assert.equal(restored.elements.get("#points-count").textContent, "3");
 });
 
-test("corrected choice exercises award one point and finished lessons cannot award twice", () => {
+test("corrected choice exercises award one point and finished lessons cannot award twice", async () => {
   const { context, localStorage } = createLearningContext();
   vm.runInContext(`
     progress.subject = "german";
-    startLesson(0);
+    startTopicAt(0); startPractice();
     activeLesson.questions = [{ answer: "Haus", options: ["Haus", "Baum"] }];
     activeLesson.firstAttempts = [null];
     checkAnswer(null, "Baum"); checkAnswer(null, "Baum"); checkAnswer(null, "Haus");
-    nextQuestion(); nextQuestion(); finishLesson();
   `, context);
+  assert.equal(vm.runInContext("progress.completed", context), 0);
+  await flushAsync();
+  vm.runInContext("nextQuestion(); nextQuestion();", context);
   assert.equal(vm.runInContext("progress.points", context), 1);
   assert.equal(vm.runInContext("progress.completed", context), 1);
   assert.equal(vm.runInContext("progress.sessions[0].correct", context), 0);
@@ -476,7 +507,7 @@ test("choice cards mark only the selected answer and preserve retries until the 
     return button;
   });
   context.document.getElementById("options-list").querySelectorAll = () => buttons;
-  vm.runInContext(`activeLesson = { questions: [{ answer: "Haus", options: ["Haus", "Baum"] }], position: 0, correct: 0, points: 0, firstAttempts: [null], submissions: [], resolved: false }; checkAnswer(null, "Baum");`, context);
+  vm.runInContext(`prepareQuestion({ answer: "Haus", options: ["Haus", "Baum"] }); checkAnswer(null, "Baum");`, context);
   assert.equal(buttons[1].classList.contains("is-mistake"), true);
   assert.equal(buttons[1].querySelector().textContent, "↻");
   assert.equal(buttons.every(button => !button.disabled), true);
@@ -504,7 +535,7 @@ async function flushAsync() {
 
 test("point totals wait for flight completion, then count each point and clean up on navigation", async () => {
   const { context, elements } = createLearningContext();
-  vm.runInContext("startLesson(0)", context);
+  vm.runInContext("startTopicAt(0); startPractice();", context);
   vm.runInContext("checkAnswer(null, String(activeLesson.questions[0].answer))", context);
   assert.equal(vm.runInContext("progress.points", context), 2, "points are saved before the flight animation finishes");
   // Die Zählung in der Ansicht folgt erst nach dem Punktflug.
@@ -514,7 +545,7 @@ test("point totals wait for flight completion, then count each point and clean u
   vm.runInContext("checkAnswer(null, String(activeLesson.questions[1].answer + 1000))", context);
   assert.equal(vm.runInContext("activeLesson.position", context), 1, "wrong answers never advance automatically");
   // Verlassen der Übung beendet die Zählung; ein späterer Flug zählt nicht nach.
-  vm.runInContext("renderDashboard(); startLesson(0); checkAnswer(null, String(activeLesson.questions[0].answer)); renderDashboard();", context);
+  vm.runInContext("renderDashboard(); startTopicAt(0); startPractice(); checkAnswer(null, String(activeLesson.questions[0].answer)); renderDashboard();", context);
   await flushAsync();
   assert.equal(elements.get("#lesson-score-value").textContent, "2", "a canceled flight cannot start a late count");
   assert.equal(elements.get("#points-count").textContent, "4", "earned points stay saved");
@@ -523,22 +554,34 @@ test("point totals wait for flight completion, then count each point and clean u
 test("reduced motion awards points immediately without a reward layer", () => {
   const { context, elements } = createLearningContext();
   context.window.matchMedia = () => ({ matches: true });
-  vm.runInContext("startLesson(0)", context);
+  vm.runInContext("startTopicAt(0); startPractice();", context);
   vm.runInContext("checkAnswer(null, String(activeLesson.questions[0].answer))", context);
   assert.equal(elements.get("#lesson-score-value").textContent, "2");
   assert.equal(vm.runInContext("activeLesson.position", context), 1);
   assert.equal(elements.get("#lesson").children.filter(child => child.className === "lesson-reward").length, 0, "reduced motion must not build a reward layer");
 });
 
+test("the introduction must open practice before an answer can count", () => {
+  const { context } = createLearningContext();
+  context.startLesson("math:1:plus-minus");
+  const answer = vm.runInContext("activeLesson.questions[0].answer", context);
+  context.checkAnswer(null, answer);
+  assert.equal(vm.runInContext("progress.points", context), 0);
+  context.startPractice();
+  context.checkAnswer(null, answer);
+  assert.equal(vm.runInContext("progress.points", context), 2);
+});
+
 test("eight automatic advances finish the lesson with one coin and a larger celebration", async () => {
   const { context, localStorage, elements } = createLearningContext({ "gamehub-coin-balance": "2" });
-  vm.runInContext("startLesson(0)", context);
+  vm.runInContext("startTopicAt(0); startPractice();", context);
   for (let position = 0; position < 8; position += 1) {
     assert.equal(vm.runInContext("activeLesson.position", context), position);
     vm.runInContext("checkAnswer(null, String(activeLesson.questions[activeLesson.position].answer))", context);
     assert.equal(vm.runInContext("progress.completed", context), 0);
     assert.equal(localStorage.getItem("gamehub-coin-balance"), "2");
     // Die nächste Aufgabe erscheint erst, wenn der Punktflug abgeschlossen ist.
+    context.nextQuestion();
     assert.equal(vm.runInContext("activeLesson.position", context), position, "manual input cannot skip the point flight");
     await flushAsync();
     assert.equal(vm.runInContext("activeLesson.position", context), Math.min(position + 1, 7), "the next exercise waits until counting has finished");
@@ -552,7 +595,7 @@ test("eight automatic advances finish the lesson with one coin and a larger cele
   assert.ok(summary.includes('class="completion-stage"'));
   assert.ok(summary.includes("+1 Münze für die Spiele!"));
   assert.ok(summary.includes('href="../index.html"'));
-  vm.runInContext("nextQuestion(); finishLesson();", context);
+  vm.runInContext("nextQuestion();", context);
   assert.equal(localStorage.getItem("gamehub-coin-balance"), "3");
   assert.equal(vm.runInContext("progress.sessions.length", context), 1);
 });
@@ -569,7 +612,8 @@ test("locked games redirect to the learning app", () => {
   assert.equal(platformNotice.classList.contains("hidden-platform"), false);
   assert.equal(gamesGrid.style.pointerEvents, "none");
   assert.equal(prevented, true);
-  assert.equal(window.location.href, "../Lern-App/index.html");
+  const destination = new URL(window.location.href, "https://example.test/WissenOhneEnde/");
+  assert.equal(destination.href, "https://example.test/WissenOhneEnde/Lern-App/index.html");
   assert.equal(localStorage.getItem("gamehub-lern-app-unlocked"), "false");
 });
 
@@ -957,10 +1001,10 @@ test("spelling lessons use grade-specific everyday words without difficult loanw
     assert.ok(pools[grade].length >= 8);
     assert.equal(new Set(pools[grade].map(([wrong]) => wrong)).size, pools[grade].length);
     assert.ok(pools[grade].every(([wrong, answer]) => wrong !== answer && !excluded.test(answer)));
-    vm.runInContext(`progress.grade = ${grade}; progress.subject = "german";`, context);
+    const topic = { subject: "german", grade, skill: "de-spelling" };
     for (let index = 0; index < pools[grade].length; index += 1) {
       vm.runInContext(`Math.random = () => ${(index + 0.5) / pools[grade].length}`, context);
-      const question = context.makeGermanQuestion({ skill: "de-spelling" });
+      const question = context.LernTopics.generate(topic);
       assert.equal(question.answer, pools[grade][index][1]);
       assert.ok(question.hint.length > 0);
     }
@@ -972,18 +1016,14 @@ test("spelling lessons use grade-specific everyday words without difficult loanw
 test("reported Portemonnaie answer is accepted and a corrected attempt retains its first-attempt result", () => {
   const { context } = createLearningContext();
   vm.runInContext(`
-    activeLesson = {
-      questions: [{ text: "Schreibe das Wort richtig: Portemonai", answer: "Portemonnaie" }],
-      position: 0, correct: 0, firstAttempts: [null], submissions: [], resolved: false
-    };
+    progress.subject = "german";
+    prepareQuestion({ text: "Schreibe das Wort richtig: Portemonai", answer: "Portemonnaie" });
     checkAnswer(null, "Portemonnaie");
   `, context);
   assert.equal(vm.runInContext("activeLesson.resolved", context), true);
   assert.equal(vm.runInContext("activeLesson.firstAttempts[0]", context), true);
   vm.runInContext(`
-    activeLesson.resolved = false;
-    activeLesson.firstAttempts = [null];
-    activeLesson.correct = 0;
+    prepareQuestion(activeLesson.questions[0]);
     checkAnswer(null, "Portemonai");
     checkAnswer(null, "Portemonnaie");
   `, context);
@@ -1019,21 +1059,17 @@ test("generated questions have valid shapes and math answers match every curricu
   const { context } = createLearningContext();
   useDeterministicRandom(context, 0x51a7e);
   const curricula = vm.runInContext("[curriculum, germanCurriculum]", context);
-  const makeMathQuestion = vm.runInContext("makeQuestion", context);
-  const makeGermanQuestion = vm.runInContext("makeGermanQuestion", context);
   const mathSkills = new Set();
   const germanSkills = new Set();
   let generatedCount = 0;
 
   for (const [subjectIndex, curriculum] of curricula.entries()) {
     const skills = subjectIndex === 0 ? mathSkills : germanSkills;
-    const makeQuestion = subjectIndex === 0 ? makeMathQuestion : makeGermanQuestion;
     for (const [grade, topics] of Object.entries(curriculum)) {
-      vm.runInContext(`progress.grade = ${Number(grade)}`, context);
       for (const [topicIndex, topic] of topics.entries()) {
         skills.add(topic.skill);
         for (let sample = 0; sample < 4; sample += 1) {
-          const question = makeQuestion(topic);
+          const question = context.LernTopics.generate(topic);
           const label = `${subjectIndex === 0 ? "math" : "German"} grade ${grade} topic ${topicIndex} (${topic.skill}) sample ${sample}`;
           assert.ok(question && typeof question === "object", `${label} did not return a question`);
           assert.equal(typeof question.text, "string", `${label} has no task text`);
@@ -1138,34 +1174,49 @@ test("lesson identities ignore sentence shuffles, option order and commutative o
   assert.equal(context.LernQuestions.identity({ text: "Berechne 1/4 + 2/4. Gib einen Bruch ein." }), context.LernQuestions.identity({ text: "Berechne 2/4 + 1/4. Gib einen Bruch ein." }));
   assert.equal(context.LernQuestions.identity({ text: "Berechne 1,2 × 3,4." }), context.LernQuestions.identity({ text: "Berechne 3,4 × 1,2." }));
   useDeterministicRandom(context, 0x45a7);
-  vm.runInContext('progress.grade = 4; progress.subject = "german";', context);
-  for (const skill of ["de-wordorder", "de-reading"]) {
+  for (const topic of [
+    context.LernTopics.get("german", 3, "german:3:word-order"),
+    context.LernTopics.get("german", 4, "german:4:reading")
+  ]) {
     const identities = new Set();
     const texts = new Set();
     for (let sample = 0; sample < 150; sample += 1) {
-      const question = context.makeGermanQuestion({ skill });
+      const question = context.LernTopics.generate(topic);
       identities.add(context.LernQuestions.identity(question));
       texts.add(question.text);
     }
-    assert.ok(identities.size >= 24, `${skill} has fewer than three lessons of content`);
-    if (skill === "de-wordorder") assert.ok(texts.size > identities.size, "different word shuffles must share an identity");
+    assert.ok(identities.size >= 24, `${topic.skill} has fewer than three lessons of content`);
+    if (topic.skill === "de-wordorder") assert.ok(texts.size > identities.size, "different word shuffles must share an identity");
   }
 });
 
-test("reassigned learning objectives do not inherit progress from earlier unrelated exercises", () => {
-  const { context } = createLearningContext();
-  const oldKey = context.topicProgressKey("math", 5, 5, { skill: "percent" });
-  const newKey = context.topicProgressKey("math", 5, 5, { skill: "percent", mode: "data" });
-  assert.equal(oldKey, "5-5");
-  assert.equal(newKey, "5-5:data");
-  assert.notEqual(oldKey, newKey);
-  assert.equal(context.topicProgressKey("german", 3, 4, { mode: "word-family" }), "german-3-4:word-family");
+test("the reordered dashboard and lesson links use migrated topic IDs", () => {
+  const storageKey = "mathekompass-progress";
+  const { context, elements, localStorage } = createLearningContext({
+    [storageKey]: JSON.stringify({ grade: 5, topics: { "5-5": 9, "5-5:data": 2, "5-0": 1 } })
+  });
+  const dataId = "math:5:data";
+  const dataCard = createElement();
+  dataCard.dataset.topic = dataId;
+  elements.get("#topic-grid").querySelectorAll = () => [dataCard];
+  vm.runInContext('LernTopics.list("math", 5).reverse(); renderDashboard(); persistProgress();', context);
+  const markup = elements.get("#topic-grid").innerHTML;
+  assert.match(markup, /data-topic="math:5:data"[^>]+>[\s\S]*?8 Aufgaben · 2× geübt[\s\S]*?Daten auswerten/);
+  assert.doesNotMatch(markup, /9× geübt/);
+  const { topics } = JSON.parse(localStorage.getItem(storageKey));
+  assert.equal(topics[dataId], 2);
+  assert.equal(topics["math:5:natural-numbers"], 1);
+  assert.equal(topics["5-5"], 9);
+  assert.equal(topics["5-5:data"], undefined);
+  dataCard.listeners.get("click")[0]();
+  assert.equal(vm.runInContext("activeLesson.topic.id", context), dataId);
 });
 
 test("question generation terminates when randomness repeatedly selects the same item", () => {
   const { context } = createLearningContext();
-  vm.runInContext('progress.subject = "german"; progress.grade = 4; Math.random = () => 0;', context);
-  const questions = context.makeUniqueQuestions({ skill: "de-spelling" }, 8);
+  vm.runInContext('Math.random = () => 0;', context);
+  const topic = context.LernTopics.get("german", 4, "german:4:spelling");
+  const questions = context.makeUniqueQuestions(topic, 8);
   assert.equal(questions.length, 1);
   assert.equal(questions[0].answer, "Häuser");
 });
@@ -1198,8 +1249,8 @@ test("focused objectives produce correct answers and every lesson stays distinct
       }
     }
   }
-  vm.runInContext("progress.grade = 5", context);
-  const tenses = new Set(Array.from({ length: 100 }, () => context.makeGermanQuestion({ skill: "de-grammar" }).text.includes("Präteritum") ? "past" : "present"));
+  const grammar = context.LernTopics.get("german", 5, "german:5:grammar");
+  const tenses = new Set(Array.from({ length: 100 }, () => context.LernTopics.generate(grammar).text.includes("Präteritum") ? "past" : "present"));
   assert.equal(tenses.size, 2);
 });
 
@@ -1208,9 +1259,9 @@ test("grade six selection persists and both subjects start complete lessons", ()
   assert.equal(vm.runInContext("progress.grade", context), 6);
   useDeterministicRandom(context, 606);
   for (const subject of ["math", "german"]) {
-    vm.runInContext(`progress.subject = "${subject}"; startLesson(0); persistProgress();`, context);
+    vm.runInContext(`progress.subject = "${subject}"; startTopicAt(0); persistProgress();`, context);
     assert.equal(vm.runInContext("activeLesson.questions.length", context), 8);
-    vm.runInContext("activeLesson.started = true; renderLesson();", context);
+    vm.runInContext("startPractice();", context);
     assert.ok(vm.runInContext("lessonView.innerHTML", context).includes("Aufgabe 1 von 8"));
   }
   const restored = createLearningContext({ "mathekompass-progress": localStorage.getItem("mathekompass-progress") });
@@ -1220,13 +1271,13 @@ test("grade six selection persists and both subjects start complete lessons", ()
 test("exact fraction answers are accepted while nearby wrong values are rejected", () => {
   const { context } = createLearningContext();
   vm.runInContext(`
-    activeLesson = { questions: [{ text: "Berechne 1/6 + 1/6.", answer: 1/3, numericTolerance: 1e-9 }], position: 0, correct: 0, firstAttempts: [null], submissions: [], resolved: false };
+    prepareQuestion({ text: "Berechne 1/6 + 1/6.", answer: 1/3, numericTolerance: 1e-9 });
     checkAnswer(null, "0,33");
   `, context);
   assert.equal(vm.runInContext("activeLesson.resolved", context), false);
   vm.runInContext('checkAnswer(null, "2/6")', context);
   assert.equal(vm.runInContext("activeLesson.resolved", context), true);
-  vm.runInContext('progress.grade = 6; progress.subject = "math"; startLesson(0); activeLesson.started = true; renderLesson();', context);
+  vm.runInContext('progress.grade = 6; progress.subject = "math"; startTopicAt(0); startPractice();', context);
   assert.ok(vm.runInContext("lessonView.innerHTML", context).includes('inputmode="text"'));
 });
 
@@ -1238,10 +1289,11 @@ test("grade six spelling accepts both standard variants and comma tasks contain 
   for (const variant of ["selbstständig", "selbständig"]) {
     context.variants = spelling[1];
     context.variant = variant;
-    vm.runInContext('activeLesson = { questions: [{ answer: variants }], position: 0, correct: 0, firstAttempts: [null], submissions: [], resolved: false }; checkAnswer(null, variant);', context);
+    vm.runInContext('prepareQuestion({ answer: variants }); checkAnswer(null, variant);', context);
     assert.equal(vm.runInContext("activeLesson.resolved", context), true);
   }
-  const punctuation = context.makeUniqueQuestions({ skill: "de-punctuation" }, 8);
+  const punctuationTopic = context.LernTopics.get("german", 6, "german:6:punctuation");
+  const punctuation = context.makeUniqueQuestions(punctuationTopic, 8);
   assert.equal(punctuation.length, 8);
   assert.ok(punctuation.every((question) => question.answer.includes(",")));
 });
@@ -1255,7 +1307,7 @@ test("three consecutive German lessons use 24 distinct contents for every topic"
     for (let index = 0; index < topics.length; index += 1) {
       const identities = new Set();
       for (let round = 0; round < 3; round += 1) {
-        context.startLesson(index);
+        context.startTopicAt(index);
         const questions = vm.runInContext("activeLesson.questions", context);
         assert.equal(questions.length, 8);
         for (const question of questions) {
@@ -1272,7 +1324,7 @@ test("three consecutive German lessons use 24 distinct contents for every topic"
 test("recent contents survive reloads and are shared by related lesson topics", () => {
   const first = createLearningContext();
   useDeterministicRandom(first.context, 121);
-  vm.runInContext('progress.grade = 2; progress.subject = "german"; startLesson(0);', first.context);
+  vm.runInContext('progress.grade = 2; progress.subject = "german"; startTopicAt(0);', first.context);
   const firstIds = new Set(vm.runInContext("activeLesson.questions", first.context).map(first.context.LernQuestions.identity));
   const storageKey = vm.runInContext("LernQuestions.STORAGE_KEY", first.context);
   const restored = createLearningContext({
@@ -1280,7 +1332,7 @@ test("recent contents survive reloads and are shared by related lesson topics", 
     [storageKey]: first.localStorage.getItem(storageKey)
   });
   useDeterministicRandom(restored.context, 121);
-  restored.context.startLesson(5);
+  restored.context.startTopicAt(5);
   const second = vm.runInContext("activeLesson.questions", restored.context);
   assert.equal(second.length, 8);
   assert.ok(second.every((question) => !firstIds.has(restored.context.LernQuestions.identity(question))));
@@ -1289,9 +1341,9 @@ test("recent contents survive reloads and are shared by related lesson topics", 
 test("finite number facts rotate with the minimum unavoidable repeats", () => {
   const { context } = createLearningContext();
   useDeterministicRandom(context, 110);
-  vm.runInContext('progress.grade = 1; progress.subject = "math"; startLesson(8);', context);
+  vm.runInContext('progress.grade = 1; progress.subject = "math"; startTopicAt(8);', context);
   const first = vm.runInContext("activeLesson.questions", context).map(context.LernQuestions.identity);
-  context.startLesson(8);
+  context.startTopicAt(8);
   const second = vm.runInContext("activeLesson.questions", context).map(context.LernQuestions.identity);
   assert.equal(new Set([...first, ...second]).size, 11);
   assert.equal(second.filter((identity) => first.includes(identity)).length, 5);
@@ -1311,7 +1363,7 @@ test("question history is bounded and malformed saved data does not break learni
   assert.equal(vm.runInContext('LernQuestions.historyFor("math", 1).length', context), 256);
   assert.equal(Object.keys(vm.runInContext("LernQuestions.loadHistory()", context)).length, 1);
   useDeterministicRandom(context, 404);
-  vm.runInContext('progress.grade = 1; progress.subject = "math"; startLesson(0);', context);
+  vm.runInContext('progress.grade = 1; progress.subject = "math"; startTopicAt(0);', context);
   assert.equal(vm.runInContext('LernQuestions.historyFor("math", 1).length', context), 256);
 });
 
@@ -1323,7 +1375,7 @@ test("expanded math pools provide multiple rounds without raising early-grade nu
     vm.runInContext(`progress.grade = ${grade}; progress.subject = "math";`, context);
     const identities = new Set();
     for (let sample = 0; sample < 2000; sample += 1) {
-      const question = context.makeQuestion(topics[grade][index]);
+      const question = context.LernTopics.generate(topics[grade][index]);
       assertNumericQuestionMatchesTask(topics[grade][index].mode || topics[grade][index].skill, question);
       identities.add(context.LernQuestions.identity(question));
       if (grade === 1) assert.ok(question.answer >= 0 && question.answer <= 20);
@@ -1337,20 +1389,22 @@ test("reviewed conjugation and sentence-order variants are accepted", () => {
   const { context } = createLearningContext();
   vm.runInContext('progress.grade = 6; progress.subject = "german";', context);
   const verbs = vm.runInContext("germanRegularVerbs", context);
+  const grammar = context.LernTopics.get("german", 6, "german:6:grammar");
   for (const [verb, expected] of [["sammeln", ["sammele", "sammle"]], ["wandern", ["wandere", "wandre"]]]) {
     const draws = [(verbs.indexOf(verb) + 0.5) / verbs.length, 0, 0];
     context.Math.random = () => draws.shift() ?? 0;
-    const question = context.makeGermanQuestion({ skill: "de-grammar" });
+    const question = context.LernTopics.generate(grammar);
     assert.deepEqual(Array.from(question.answer), expected);
     for (const answer of expected) {
       context.reviewedQuestion = question;
       context.reviewedAnswer = answer;
-      vm.runInContext('activeLesson = { questions: [reviewedQuestion], position: 0, correct: 0, firstAttempts: [null], submissions: [], resolved: false }; checkAnswer(null, reviewedAnswer);', context);
+      vm.runInContext('prepareQuestion(reviewedQuestion); checkAnswer(null, reviewedAnswer);', context);
       assert.equal(vm.runInContext("activeLesson.resolved", context), true);
     }
   }
   vm.runInContext('progress.grade = 2; Math.random = () => 3.5 / 32;', context);
-  const question = context.makeGermanQuestion({ skill: "de-wordorder" });
+  const wordOrder = context.LernTopics.get("german", 2, "german:2:word-order");
+  const question = context.LernTopics.generate(wordOrder);
   assert.ok(question.text.endsWith('Beginne mit „Wir“.'));
   assert.ok(question.answer.includes("Wir spielen nach der Schule im Garten."));
   assert.ok(question.answer.includes("Wir spielen im Garten nach der Schule."));
@@ -1365,7 +1419,8 @@ test("reviewed static content banks contain enough distinct and usable items", (
   }
   vm.runInContext('progress.grade = 6; progress.subject = "german";', context);
   useDeterministicRandom(context, 302);
-  const punctuation = context.makeUniqueQuestions({ skill: "de-punctuation" }, 8);
+  const punctuationTopic = context.LernTopics.get("german", 6, "german:6:punctuation");
+  const punctuation = context.makeUniqueQuestions(punctuationTopic, 8);
   for (const question of punctuation) {
     assert.ok(question.text.includes("Ende mit einem Punkt."));
     assert.ok(question.answer.endsWith("."));
@@ -1375,9 +1430,9 @@ test("reviewed static content banks contain enough distinct and usable items", (
 test("a history storage failure preserves the current lesson and in-memory rotation", () => {
   const { context } = createLearningContext();
   useDeterministicRandom(context, 303);
-  vm.runInContext('progress.grade = 4; progress.subject = "german"; localStorage.setItem = () => { throw new Error("Storage unavailable"); }; startLesson(1);', context);
+  vm.runInContext('progress.grade = 4; progress.subject = "german"; localStorage.setItem = () => { throw new Error("Storage unavailable"); }; startTopicAt(1);', context);
   const first = new Set(vm.runInContext("activeLesson.questions", context).map(context.LernQuestions.identity));
-  context.startLesson(1);
+  context.startTopicAt(1);
   const second = vm.runInContext("activeLesson.questions", context);
   assert.equal(second.length, 8);
   assert.ok(second.every((question) => !first.has(context.LernQuestions.identity(question))));
@@ -1387,7 +1442,7 @@ test("the exercise error-report button copies question, answer and context to th
   const { context, clipboardTexts } = createLearningContext();
   useDeterministicRandom(context, 0x5f3c);
 
-  vm.runInContext('progress.subject = "german"; progress.grade = 5; startLesson(0); activeLesson.started = true; renderLesson();', context);
+  vm.runInContext('progress.subject = "german"; progress.grade = 5; startTopicAt(0); startPractice();', context);
   const lessonHtml = vm.runInContext("lessonView.innerHTML", context);
   assert.ok(lessonHtml.includes('id="report-button"'), "the exercise view has no report button");
   assert.ok(lessonHtml.includes("Fehler melden"), "the report button has no label");
@@ -1395,7 +1450,6 @@ test("the exercise error-report button copies question, answer and context to th
   vm.runInContext(`
     activeLesson = {
       topic: germanCurriculum[5][0],
-      topicIndex: 0,
       questions: [{
         text: "Setze „sammeln“ für „sie“ ins Präteritum: sie ___",
         answer: ["sammelte", "sammelten"],
@@ -1419,7 +1473,7 @@ test("the exercise error-report button copies question, answer and context to th
   assert.ok(report.includes("Setze „sammeln“ für „sie“ ins Präteritum: sie ___"), "report omits the question text");
   assert.ok(report.includes('Zuletzt eingegebene Antwort: "sammelt"'), "report omits the submitted answer");
   assert.ok(report.includes("Als Lösung hinterlegt: sammelte  |  sammelten"), "report omits the stored solutions");
-  assert.ok(report.includes("Lern-App/script.js"), "report omits the source context");
+  assert.ok(report.includes("Lern-App/topics.js"), "report omits the source context");
 });
 
 test("math word-problem lessons show eight different situations across the curriculum", () => {
@@ -1435,7 +1489,7 @@ test("math word-problem lessons show eight different situations across the curri
       const seen = new Set();
       for (let round = 0; round < 3; round += 1) {
         const label = `Grade ${grade}, ${topic.title}, round ${round + 1}`;
-        context.startLesson(index);
+        context.startTopicAt(index);
         const questions = vm.runInContext("activeLesson.questions", context);
         assert.equal(questions.length, 8, label);
         assert.ok(questions.every(question => question.mathContext), label);
@@ -1458,8 +1512,9 @@ test("math word-problem lessons show eight different situations across the curri
 test("the reported notebook answer and cent-exact purchase answers use the normal input check", () => {
   const { context } = createLearningContext();
   useDeterministicRandom(context, 1927);
-  vm.runInContext('progress.subject = "math"; progress.grade = 3; startLesson(5); activeLesson.started = true; renderLesson();', context);
-  const generated = vm.runInContext("Array.from({ length: 50 }, () => makeQuestion(curriculum[3][5])).find(question => question.answer % 1 !== 0)", context);
+  vm.runInContext('progress.subject = "math"; progress.grade = 3; startTopicAt(5); startPractice();', context);
+  const topic = context.LernTopics.get("math", 3, "math:3:money-problems");
+  const generated = Array.from({ length: 50 }, () => context.LernTopics.generate(topic)).find(question => question.answer % 1 !== 0);
   assert.ok(generated, "the purchase generator must produce amounts with cents");
   const notebook = { text: "Ein Heft kostet 3,00 €. Wie viel kosten 9 Hefte? (in €)", answer: 27 };
   assertNumericQuestionMatchesTask("money", notebook);
@@ -1481,10 +1536,10 @@ test("ratio lessons mix eight contexts and avoid repeated content across three r
   for (const seed of [1, 42, 20261113, 0xdeadbeef]) {
     const { context } = createLearningContext();
     useDeterministicRandom(context, seed);
-    vm.runInContext('progress.grade = 6; progress.subject = "math";', context);
+    const topic = context.LernTopics.get("math", 6, "math:6:ratio");
     const seen = new Set();
     for (let round = 0; round < 3; round += 1) {
-      const questions = context.makeUniqueQuestions({ skill: "ratio" }, 8);
+      const questions = context.makeUniqueQuestions(topic, 8);
       assert.equal(questions.length, 8);
       assert.equal(new Set(questions.map(question => question.mathContext)).size, 8, "different numbers must not crowd out different everyday situations");
       for (const question of questions) {
@@ -1493,7 +1548,7 @@ test("ratio lessons mix eight contexts and avoid repeated content across three r
         assert.ok(!seen.has(identity), `repeated ratio content: ${identity}`);
         seen.add(identity);
       }
-      context.rememberQuestions(questions);
+      context.rememberQuestions(topic, questions);
     }
     assert.equal(seen.size, 24);
   }
@@ -1502,7 +1557,7 @@ test("ratio lessons mix eight contexts and avoid repeated content across three r
 test("ratio scenarios use bounded everyday quantities, plausible example rates and explicit proportional conditions", () => {
   const { context } = createLearningContext();
   useDeterministicRandom(context, 0x131126);
-  vm.runInContext('progress.grade = 6; progress.subject = "math";', context);
+  const topic = context.LernTopics.get("math", 6, "math:6:ratio");
   // Unabhängige redaktionelle Grenzen in den Einheiten des Aufgabentextes.
   const limits = {
     bread: { noun: /Brötchen/, rate: [0.4, 0.6], quantity: [2, 10], money: true },
@@ -1524,7 +1579,7 @@ test("ratio scenarios use bounded everyday quantities, plausible example rates a
   let smaller = 0;
   let nonIntegralScale = 0;
   for (let sample = 0; sample < 800; sample += 1) {
-    const question = context.makeQuestion({ skill: "ratio" });
+    const question = context.LernTopics.generate(topic);
     assertNumericQuestionMatchesTask("ratio", question);
     assert.ok(!/Stift/.test(question.text));
     const [givenQuantity, givenValue, target] = question.text.match(/\d+(?:,\d+)?/g).map(germanNumber);
@@ -1559,9 +1614,10 @@ test("ratio scenarios use bounded everyday quantities, plausible example rates a
 test("ratio answers accept decimal commas and points and preserve exact unit steps", () => {
   const { context } = createLearningContext();
   useDeterministicRandom(context, 1337);
+  const topic = context.LernTopics.get("math", 6, "math:6:ratio");
   let question;
   for (let attempt = 0; attempt < 200; attempt += 1) {
-    const candidate = context.makeQuestion({ skill: "ratio" });
+    const candidate = context.LernTopics.generate(topic);
     if (!Number.isInteger(candidate.answer) && candidate.text.includes("€")) {
       question = candidate;
       break;
@@ -1569,7 +1625,7 @@ test("ratio answers accept decimal commas and points and preserve exact unit ste
   }
   assert.ok(question, "validate both decimal separators on an actual monetary fraction");
   context.ratioExample = question;
-  const prepare = 'activeLesson = { questions: [ratioExample], position: 0, correct: 0, firstAttempts: [null], submissions: [], resolved: false };';
+  const prepare = 'prepareQuestion(ratioExample);';
   for (const input of [String(question.answer), String(question.answer).replace(".", ",")]) {
     vm.runInContext(prepare, context);
     context.checkAnswer(null, input);
@@ -1589,8 +1645,9 @@ test("ratio answers accept decimal commas and points and preserve exact unit ste
 
 test("ratio context selection also terminates with a constant random source", () => {
   const { context } = createLearningContext();
-  vm.runInContext('progress.subject = "math"; progress.grade = 6; Math.random = () => 0;', context);
-  const questions = context.makeUniqueQuestions({ skill: "ratio" }, 8);
+  vm.runInContext('Math.random = () => 0;', context);
+  const topic = context.LernTopics.get("math", 6, "math:6:ratio");
+  const questions = context.makeUniqueQuestions(topic, 8);
   assert.equal(questions.length, 1);
   assertNumericQuestionMatchesTask("ratio", questions[0]);
 });
@@ -1638,7 +1695,6 @@ test("every English topic supplies three complete rounds without repeats across 
     useDeterministicRandom(context, seed);
     const curricula = vm.runInContext("englishCurriculum", context);
     for (const [grade, topics] of Object.entries(curricula)) {
-      vm.runInContext(`progress.subject = "english"; progress.grade = ${grade};`, context);
       for (const topic of topics) {
         vm.runInContext('localStorage.setItem("lernlabor-question-history-v1", "{}"); LernQuestions.loadHistory();', context);
         const seen = new Set();
@@ -1654,15 +1710,16 @@ test("every English topic supplies three complete rounds without repeats across 
               assert.ok(question.options.includes(question.answer));
             }
           }
-          context.rememberQuestions(questions);
+          context.rememberQuestions(topic, questions);
         }
         assert.equal(seen.size, 24);
       }
     }
   }
   const { context } = createLearningContext();
-  vm.runInContext('progress.subject = "english"; progress.grade = 3; Math.random = () => 0;', context);
-  assert.equal(context.makeUniqueQuestions(vm.runInContext("englishCurriculum[3][0]", context), 8).length, 1);
+  vm.runInContext('Math.random = () => 0;', context);
+  const topic = context.LernTopics.get("english", 3, "english:3:colours-numbers");
+  assert.equal(context.makeUniqueQuestions(topic, 8).length, 1);
 });
 
 test("English selection is limited to supported grades and preserves existing subjects", () => {
@@ -1682,16 +1739,17 @@ test("English selection is limited to supported grades and preserves existing su
   elements.get("#subject-select").value = "english";
   elements.get("#subject-select").listeners.get("change")[0]();
   assert.equal(vm.runInContext("progress.grade", context), 6);
-  vm.runInContext("startLesson(0)", context);
+  vm.runInContext("startTopicAt(0)", context);
   assert.equal(vm.runInContext("activeLesson.questions.length", context), 8);
   assert.match(vm.runInContext("lessonView.innerHTML", context), /ENGLISCH ÜBEN/);
-  assert.notEqual(context.topicProgressKey("english", 3, 0, {}), context.topicProgressKey("german", 3, 0, {}));
+  assert.notEqual(context.LernTopics.list("english", 3)[0].id, context.LernTopics.list("german", 3)[0].id);
 });
 
 test("English completions, coins, parent report and question history survive a reload", () => {
   const { context, localStorage } = createLearningContext({ "mathekompass-progress": JSON.stringify({ subject: "english", grade: 5 }) });
   useDeterministicRandom(context, 510);
-  vm.runInContext('startLesson(0); activeLesson.correct = 8; finishLesson();', context);
+  vm.runInContext('startTopicAt(0);', context);
+  finishCurrentLesson(context);
   assert.equal(localStorage.getItem("gamehub-coin-balance"), "1");
   assert.equal(vm.runInContext("progress.sessions[0].subject", context), "english");
   const restored = createLearningContext({
@@ -1716,17 +1774,17 @@ test("English writing accepts harmless typography without accepting a wrong tens
     ["My favourite colour is green.", "MY FAVOURITE COLOUR IS GREEN!", true]
   ]) {
     context.exampleAnswer = expected;
-    vm.runInContext('progress.subject = "english"; activeLesson = { questions: [{ text: "Schreibe nach Muster.", answer: exampleAnswer }], position: 0, correct: 0, firstAttempts: [null], submissions: [], resolved: false };', context);
+    vm.runInContext('progress.subject = "english"; progress.grade = 3; prepareQuestion({ text: "Schreibe nach Muster.", answer: exampleAnswer });', context);
     context.checkAnswer(null, answer);
     assert.equal(vm.runInContext("activeLesson.resolved", context), correct, answer);
   }
-  vm.runInContext('progress.grade = 6; const learntCard = englishPools[6]["past-writing"].find(card => card.text.endsWith("Verb: learn.")); activeLesson = { questions: [learntCard], position: 0, correct: 0, firstAttempts: [null], submissions: [], resolved: false }; checkAnswer(null, "Yesterday I learnt a new word.");', context);
+  vm.runInContext('progress.grade = 6; const learntCard = englishPools[6]["past-writing"].find(card => card.text.endsWith("Verb: learn.")); prepareQuestion(learntCard); checkAnswer(null, "Yesterday I learnt a new word.");', context);
   assert.equal(vm.runInContext("activeLesson.resolved", context), true);
 });
 
 test("English listening has a hidden transcript and an accessible fallback without audio APIs", () => {
   const { context, elements } = createLearningContext();
-  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(englishCurriculum[3].findIndex(topic => topic.mode === "listening")); activeLesson.started = true; renderLesson();', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 3; startTopicAt(englishCurriculum[3].findIndex(topic => topic.mode === "listening")); startPractice();', context);
   const html = vm.runInContext("lessonView.innerHTML", context);
   assert.match(html, /<section class="lesson-extra" data-lesson-panel="transcript" hidden>/);
   assert.doesNotMatch(html, /data-lesson-panel="transcript"(?! hidden)/);
@@ -1751,9 +1809,9 @@ test("English audio uses recordings independently of the browser's installed voi
   assert.equal(systemSpeech, 0);
   context.renderDashboard();
   assert.equal(recordings[1].paused, true);
-  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0); activeLesson.started = true; renderLesson();', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 3; startTopicAt(0); startPractice();', context);
   context.speakEnglish("apple");
-  context.finishLesson();
+  context.startTopicAt(0);
   assert.equal(recordings[2].paused, true);
 });
 
@@ -1780,7 +1838,7 @@ function installEnglishAudioHarness(context) {
 test("clicking an English answer plays its MP3 and waits for completion before advancing", async () => {
   const { context } = createLearningContext();
   const { recordings, rewardTimers } = installEnglishAudioHarness(context);
-  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0); activeLesson.started = true; renderLesson();', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 3; startTopicAt(0); startPractice();', context);
   const question = vm.runInContext("activeLesson.questions[0]", context);
   context.checkAnswer(null, question.answer);
   assert.equal(recordings.length, 1);
@@ -1796,7 +1854,7 @@ test("clicking an English answer plays its MP3 and waits for completion before a
 test("wrong English choices are audible, while German choices and instructions stay silent", () => {
   const { context } = createLearningContext();
   const { recordings } = installEnglishAudioHarness(context);
-  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0); activeLesson.started = true; renderLesson();', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 3; startTopicAt(0); startPractice();', context);
   const question = vm.runInContext("activeLesson.questions[0]", context);
   const wrong = question.options.find(option => option !== question.answer);
   context.checkAnswer(null, wrong);
@@ -1804,7 +1862,7 @@ test("wrong English choices are audible, while German choices and instructions s
   assert.equal(recordings[0].src, vm.runInContext("englishAudioManifest", context)[wrong]);
   assert.equal(vm.runInContext("activeLesson.resolved", context), false);
   assert.equal(vm.runInContext("progress.points", context), 0);
-  vm.runInContext('startLesson(englishCurriculum[3].findIndex(topic => topic.mode === "mediation"));', context);
+  vm.runInContext('startTopicAt(englishCurriculum[3].findIndex(topic => topic.mode === "mediation")); startPractice();', context);
   context.checkAnswer(null, vm.runInContext("activeLesson.questions[0].answer", context));
   assert.equal(recordings.length, 1, "German answer must not be read aloud");
   context.speakEnglish("Erkläre jemandem auf Deutsch");
@@ -1814,7 +1872,7 @@ test("wrong English choices are audible, while German choices and instructions s
 test("listen-only buttons and individual words do not submit answers or award points", () => {
   const { context } = createLearningContext();
   const { recordings } = installEnglishAudioHarness(context);
-  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0); activeLesson.started = true; renderLesson();', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 3; startTopicAt(0); startPractice();', context);
   const question = vm.runInContext("activeLesson.questions[0]", context);
   const event = dataset => ({ target: { closest() { return { dataset }; } }, preventDefault() {}, stopPropagation() {} });
   context.handleEnglishSpeechClick(event({ englishChoiceAudio: question.answer }));
@@ -1835,7 +1893,7 @@ test("mixed-language text marks only English and its rendered controls never nes
   assert.equal(segments[0].english, false, "the German homograph remains German");
   const passages = context.englishTextSegments("Deutsch: apple – Apfel", ["apple"]);
   assert.equal(passages.filter(segment => segment.english).map(segment => segment.text).join(), "apple");
-  vm.runInContext('progress.subject = "english"; progress.grade = 4; startLesson(englishCurriculum[4].findIndex(topic => topic.mode === "shopping")); activeLesson.started = true; renderLesson();', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 4; startTopicAt(englishCurriculum[4].findIndex(topic => topic.mode === "shopping")); startPractice();', context);
   const html = vm.runInContext("lessonView.innerHTML", context);
   assert.match(html, /data-english-choice-audio=/);
   assert.match(html, /aria-label="Englische Antwort anhören:/);
@@ -1852,16 +1910,32 @@ test("mixed-language text marks only English and its rendered controls never nes
 test("audio cancellation ignores stale completion and never advances a lesson after leaving", async () => {
   const { context } = createLearningContext();
   const { recordings, rewardTimers } = installEnglishAudioHarness(context);
-  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0); activeLesson.started = true; renderLesson();', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 3; startTopicAt(0); startPractice();', context);
   context.checkAnswer(null, vm.runInContext("activeLesson.questions[0].answer", context));
   const ended = recordings[0].onended;
   context.renderDashboard();
   ended();
   assert.equal(vm.runInContext("activeLesson.position", context), 0);
-  assert.equal(vm.runInContext("englishAudioAdvance", context), null);
+  assert.equal(vm.runInContext("activeLesson.pendingAdvance", context), null);
   assert.equal(vm.runInContext("lessonView.hidden", context), true);
   await flushAsync();
   assert.equal(vm.runInContext("activeLesson.position", context), 0, "a left lesson never advances");
+});
+
+test("a late playback event cannot advance the new lesson after leaving", () => {
+  const { context } = createLearningContext();
+  const { recordings } = installEnglishAudioHarness(context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 3; startTopicAt(0); startPractice();', context);
+  context.checkAnswer(null, vm.runInContext("activeLesson.questions[0].answer", context));
+  const previousEnded = recordings[0].onended;
+  context.renderDashboard();
+  context.startTopicAt(0);
+  context.startPractice();
+  context.checkAnswer(null, vm.runInContext("activeLesson.questions[0].answer", context));
+  previousEnded();
+  assert.equal(vm.runInContext("activeLesson.position", context), 0);
+  recordings[1].onended();
+  assert.equal(vm.runInContext("activeLesson.position", context), 1);
 });
 
 test("a missing clip never falls back to a German or device-dependent system voice", () => {
@@ -1884,7 +1958,7 @@ test("a missing clip never falls back to a German or device-dependent system voi
 
 test("English scenes appear on each story sentence and option without nesting buttons", () => {
   const { context } = createLearningContext();
-  vm.runInContext('progress.subject = "english"; progress.grade = 4; startLesson(englishCurriculum[4].findIndex(topic => topic.mode === "reading")); activeLesson.started = true; renderLesson();', context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 4; startTopicAt(englishCurriculum[4].findIndex(topic => topic.mode === "reading")); startPractice();', context);
   const question = vm.runInContext("activeLesson.questions[0]", context);
   const story = question.modelText;
   const sentences = context.splitEnglishImageSentences(story);
@@ -1983,7 +2057,7 @@ test("a click after an interim credit starts the game", () => {
 test("the advance waits for the audio when the animation finishes first", async () => {
   const learning = createLearningContext();
   const { recordings } = installEnglishAudioHarness(learning.context);
-  vm.runInContext('progress.subject = "english"; progress.grade = 3; startLesson(0); activeLesson.started = true; renderLesson();', learning.context);
+  vm.runInContext('progress.subject = "english"; progress.grade = 3; startTopicAt(0); startPractice();', learning.context);
   learning.context.checkAnswer(null, vm.runInContext("activeLesson.questions[0].answer", learning.context));
   assert.equal(vm.runInContext("activeLesson.position", learning.context), 0, "the animation finished first; the lesson waits for the audio");
   await flushAsync();
@@ -2155,7 +2229,7 @@ test("profile switches replan unanswered questions from the new profile", () => 
   assert.equal(vm.runInContext(`learnerData.learners[1].stats[${JSON.stringify(answeredKey)}].total`, context), 1);
 });
 
-test("a pending retry after a wrong first attempt survives a profile switch", () => {
+test("a pending retry after a wrong first attempt survives a profile switch", async () => {
   const learning = createLearningContext();
   startEinmaleinsLesson(learning);
   const { context } = learning;
@@ -2177,12 +2251,13 @@ test("a pending retry after a wrong first attempt survives a profile switch", ()
   assert.equal(vm.runInContext(`learnerData.learners[1].stats[${JSON.stringify(retryKey)}]?.total ?? 0`, context), 0);
 
   // Die nächste Antwort gehört zum neuen Profil.
+  await flushAsync();
   vm.runInContext('checkAnswer(null, String(activeLesson.questions[1].answer))', context);
   const nextKey = vm.runInContext('activeLesson.questions[1].multiplicationKey', context);
   assert.equal(vm.runInContext(`learnerData.learners[1].stats[${JSON.stringify(nextKey)}].total`, context), 1);
 });
 
-test("answered questions keep their section across a profile switch", () => {
+test("answered questions keep their section across a profile switch", async () => {
   const learning = createLearningContext();
   startEinmaleinsLesson(learning);
   const { context } = learning;
@@ -2193,6 +2268,7 @@ test("answered questions keep their section across a profile switch", () => {
     nextQuestion();
     saveActiveProfile("learner-2");
   `, context);
+  await flushAsync();
 
   const solvedKey = vm.runInContext('activeLesson.questions[0].multiplicationKey', context);
   assert.equal(vm.runInContext('activeLesson.firstAttempts[0]', context), true);
@@ -2247,7 +2323,8 @@ test("spending fails and keeps the balance when the authoritative key refuses wr
   let prevented = false;
   clickGameLink(gameHub, gameHub.gameCard, { preventDefault() { prevented = true; } });
   assert.equal(prevented, true);
-  assert.equal(gameHub.window.location.href, "../Lern-App/index.html");
+  const destination = new URL(gameHub.window.location.href, "https://example.test/WissenOhneEnde/index.html");
+  assert.equal(destination.href, "https://example.test/WissenOhneEnde/Lern-App/index.html");
   assert.equal(storage.values.get("gamehub-plays-left"), "3", "a failed spend keeps the balance");
   assert.equal(storage.values.get("gamehub-progress-v1") ?? null, null, "a failed spend records no game");
 });
@@ -2312,18 +2389,19 @@ test("invalid stored values fall back to a valid coin balance and zero wins", ()
   }
 });
 
-test("the last coin opens the game and resets progress for re-earning", () => {
+test("the last coin opens the game and leaves the legacy learning key untouched", () => {
+  const legacyLearningProgress = JSON.stringify([{ game: "alt" }]);
   const storage = createSelectiveStorage({
     "gamehub-plays-left": "1",
     "gamehub-coin-balance": "1",
     "gamehub-lern-app-unlocked": "true",
-    "gamehub-lern-app-progress": JSON.stringify([{ game: "alt" }])
+    "gamehub-lern-app-progress": legacyLearningProgress
   });
   const gameHub = createGameHubContext({}, storage);
   clickGameLink(gameHub, gameHub.gameCard, { preventDefault() {} });
   assert.equal(storage.values.get("gamehub-plays-left"), "0");
   assert.equal(storage.values.get("gamehub-lern-app-unlocked"), "false");
-  assert.equal(storage.values.get("gamehub-lern-app-progress"), "[]");
+  assert.equal(storage.values.get("gamehub-lern-app-progress"), legacyLearningProgress);
   assert.equal(gameHub.window.location.href, "", "the game opens instead of redirecting");
   assert.equal(vm.runInContext("LernCoins.readBalance()", createCoinsContext(storage)), 0);
   const reopened = createGameHubContext({}, storage);
@@ -2351,16 +2429,13 @@ test("a shared storage keeps the coin count stable across both pages", async () 
   // Eine Einheit abschließen: genau eine Gutschrift, auch bei Wiederholung.
   vm.runInContext(`
     progress.subject = "math"; progress.grade = 3;
-    startLesson(0); activeLesson.started = true; renderLesson();
-    for (let guard = 0; guard < 40 && !activeLesson.finished; guard += 1) {
-      checkAnswer(null, String(activeLesson.questions[activeLesson.position].answer));
-      nextQuestion();
-    }
+    startTopicAt(0); startPractice();
   `, learning.context);
+  finishCurrentLesson(learning.context);
   assert.equal(learning.context.document.querySelector("#lesson").innerHTML.includes("+1 Münze für die Spiele!"), true);
   assert.equal(shared.values.get("gamehub-plays-left"), "3");
   assert.equal(shared.values.get("gamehub-coin-balance"), "3");
-  vm.runInContext('finishLesson();', learning.context);
+  vm.runInContext('nextQuestion();', learning.context);
   assert.equal(shared.values.get("gamehub-plays-left"), "3", "a repeated completion awards no second coin");
   assert.equal(vm.runInContext('LernCoins.readBalance()', reopened.context), 3);
 });
@@ -2370,12 +2445,9 @@ test("a failed award keeps the lesson summary without the coin reward", () => {
   const learning = createLearningContext({}, storage);
   vm.runInContext(`
     progress.subject = "math"; progress.grade = 3;
-    startLesson(0); activeLesson.started = true; renderLesson();
-    for (let guard = 0; guard < 40 && !activeLesson.finished; guard += 1) {
-      checkAnswer(null, String(activeLesson.questions[activeLesson.position].answer));
-      nextQuestion();
-    }
+    startTopicAt(0); startPractice();
   `, learning.context);
+  finishCurrentLesson(learning.context);
   assert.equal(learning.context.document.querySelector("#lesson").innerHTML.includes("+1 Münze für die Spiele!"), false);
   assert.equal(learning.context.document.querySelector("#lesson").innerHTML.includes("completion-plus"), false);
   assert.equal(storage.values.get("gamehub-plays-left"), "0", "a failed award keeps the balance");
@@ -2386,7 +2458,7 @@ test("a failed award keeps the lesson summary without the coin reward", () => {
 function startEinmaleinsLesson(learning) {
   learning.clock.now = 1000;
   vm.runInContext(
-    'progress.subject = "math"; progress.grade = 3; startLesson(0); activeLesson.started = true; renderLesson();',
+    'progress.subject = "math"; progress.grade = 3; startTopicAt(0); startPractice();',
     learning.context
   );
 }
@@ -2483,7 +2555,9 @@ test("launching a game stores normalized ids and a reload keeps the merged data"
     })
   };
   const gameHub = createGameHubContext(legacyStorage);
-  vm.runInContext("recordGameLaunch('snake')", gameHub.context);
+  const link = createElement();
+  link.dataset.gameHref = "games/snake/index.html";
+  clickGameLink(gameHub, link);
   vm.runInContext("favoriteGames.add('chess'); saveFavorites();", gameHub.context);
 
   // Reguläres Speichern schreibt das normalisierte Format unter den
