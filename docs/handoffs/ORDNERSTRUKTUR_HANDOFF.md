@@ -47,9 +47,9 @@ WissenOhneEnde/
 └── README.md
 ```
 
-Die Übersicht zeigt die eigentlichen Dateien. Für alte Spiel- und Hilfe-URLs bleiben im Projektstamm kleine Weiterleitungsseiten am bisherigen Pfad.
+Die 13 ursprünglich vorgesehenen Weiterleitungsordner wurden beim anschließenden Aufräumen aus dem Projektstamm entfernt. Alte Direktlinks zu Spielen und zur Anleitung benötigen nach der Veröffentlichung die neuen Adressen. Gespeicherte Favoriten und Spielverläufe werden weiterhin anhand der alten Pfade erkannt.
 
-## Umsetzung
+## Ursprünglicher Umsetzungsplan
 
 1. **Vor dem Verschieben Spiel-IDs von URLs lösen.** Im Katalog eine feste ID pro Spiel ergänzen, zum Beispiel `breakout` für `Brick-Bracker/index.html`. Eine Zuordnung der alten Pfade zu den IDs pflegen. `readFavorites` und `readProgress` sollen bestehende Pfade und neue IDs lesen können. Innerhalb des GameHubs IDs für Favoriten, Verlauf, Startzählung und Erfolge verwenden. Links aus dem aktuellen Katalog erzeugen. Bei regulären Speicherungen das normalisierte Format unter den bestehenden Schlüsseln schreiben. Gemischte Daten deduplizieren, Verlaufsreihenfolge erhalten und bei zwei Zählern für dasselbe Spiel den höheren gültigen Zähler sowie den jüngsten gültigen Zeitstempel übernehmen. Für Gesamtstarts, Münzstand, Lernprofile und Highscores die bestehenden Speicherschlüssel verwenden.
 2. **Spiele samt Assets und Tests umziehen.** Alle zwölf Ordner gemäß Zielbaum verschieben. `Brick-Bracker/` und `breakout_game/logo.png` in `games/breakout/` zusammenführen. `merge_garden/` wird zu `games/merge-garden/`, weiterhin über seine Direktadresse erreichbar. Die elf bestehenden Katalogkarten aktualisieren. Kataloggrafiken, Favicons, relative Asset-Pfade und die Rekorddefinitionen auf alte URLs prüfen. Eine Aufnahme von Merge Garden in den Katalog wäre eine eigene Produktentscheidung.
