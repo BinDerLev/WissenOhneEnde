@@ -2063,14 +2063,52 @@ function makeGermanQuestion(topic) {
   }
 }
 
+const customCatalog = () => typeof lernlaborCustomExercises === "undefined"
+  ? { topics: [] }
+  : lernlaborCustomExercises;
+
+function customTopics(subject, grade) {
+  return (customCatalog().topics || [])
+    .filter(topic => topic.subject === subject && Number(topic.grade) === Number(grade))
+    .map(topic => ({ ...topic, id: topic.id, subject, grade: Number(grade) }));
+}
+
+function makeCustomQuestion(topic) {
+  const questions = topic.questions || [];
+  if (!questions.length) throw new Error(`Leeres benutzerdefiniertes Thema: ${topic.title}`);
+  const source = questions[Math.floor(Math.random() * questions.length)];
+  const answer = typeof source.answer === "number"
+    ? source.answer
+    : String(source.answer);
+  const options = Array.isArray(source.options)
+    ? [...new Set([answer, ...source.options])]
+    : undefined;
+  if (options) {
+    for (let index = options.length - 1; index > 0; index -= 1) {
+      const other = Math.floor(Math.random() * (index + 1));
+      [options[index], options[other]] = [options[other], options[index]];
+    }
+  }
+  return {
+    text: source.text,
+    answer,
+    ...(options ? { options } : {}),
+    ...(source.hint ? { hint: source.hint } : {}),
+    ...(source.solution ? { solution: source.solution } : {}),
+    ...(source.modelText ? { modelText: source.modelText, audioText: source.modelText } : {})
+  };
+}
+
 globalThis.LernTopics = {
   list(subject, grade) {
-    return Object.hasOwn(curricula, subject) ? curricula[subject][grade] || [] : [];
+    const builtIn = Object.hasOwn(curricula, subject) ? curricula[subject][grade] || [] : [];
+    return [...builtIn, ...customTopics(subject, grade)];
   },
   get(subject, grade, id) {
     return LernTopics.list(subject, grade).find(topic => topic.id === id);
   },
   generate(topic) {
+    if (topic.skill === "custom") return makeCustomQuestion(topic);
     if (topic.subject === "english") return makeEnglishQuestion(topic);
     if (topic.subject === "german") return makeGermanQuestion(topic);
     return makeQuestion(topic);

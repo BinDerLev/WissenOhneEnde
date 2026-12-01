@@ -1710,8 +1710,36 @@ body:has(#lesson:not([hidden])) {
   }
 
   .learner-button { max-width: 110px; }
-  .lesson-toolbar .learner-button { max-width: 92px; padding-inline: 6px; }
-  .lesson-toolbar { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .lesson-toolbar {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .lesson-toolbar .lesson-progress {
+    min-width: 0;
+    padding: 8px 7px;
+  }
+  .lesson-toolbar .lesson-step {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lesson-toolbar-actions {
+    gap: 4px;
+  }
+  .lesson-toolbar .lesson-score {
+    min-width: 48px;
+    padding-inline: 7px;
+    text-align: center;
+  }
+  .lesson-toolbar .learner-button {
+    width: 44px;
+    max-width: 44px;
+    min-width: 44px;
+    padding: 0;
+  }
+  .lesson-toolbar .learner-button #learner-name {
+    display: none;
+  }
 
   .welcome-row {
     gap: 11px;

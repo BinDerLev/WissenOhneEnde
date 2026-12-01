@@ -1,0 +1,66 @@
+let catalog={version:1,topics:[]},selected=null;
+const $=id=>document.getElementById(id);
+async function load(){const r=await fetch('/api/exercises');if(!r.ok)throw Error('Katalog konnte nicht geladen werden');catalog=await r.json();renderTopics();}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function renderTopics(){const el=$('topic-list');el.innerHTML=catalog.topics.map((t,i)=>`<button class="topic-item ${selected===i?'active':''}" data-index="${i}" type="button"><strong>${esc(t.title)}</strong><br><small>${esc(t.subject)} · Klasse ${t.grade} · ${t.questions.length} Aufgaben</small></button>`).join('')||'<p>Noch keine Themen.</p>';el.querySelectorAll('[data-index]').forEach(b=>b.onclick=()=>edit(+b.dataset.index));}
+function blankQuestion(){return {text:'',answer:'',options:[],hint:'',solution:'',modelText:''}}
+function newTopic(){selected=null;$('editor-title').textContent='Neues Thema';$('subject').value='english';$('grade').value='3';$('title').value='';$('description').value='';$('explanation').value='';$('questions').innerHTML='';$('delete-topic').hidden=true;renderTopics();addQuestion(blankQuestion())}
+function edit(i){selected=i;const t=catalog.topics[i];$('editor-title').textContent='Thema bearbeiten';$('subject').value=t.subject;$('grade').value=String(t.grade);$('title').value=t.title;$('description').value=t.description||'';$('explanation').value=t.explanation||'';$('delete-topic').hidden=false;$('questions').innerHTML='';(t.questions||[]).forEach(addQuestion);renderTopics()}
+function addQuestion(q=blankQuestion()){const i=$('questions').children.length;const choice=q.options?.length>0;const el=document.createElement('div');el.className='question-card';el.innerHTML=`<div class="question-card-header"><strong>Aufgabe ${i+1}</strong><button type="button" data-remove>Entfernen</button></div><div class="question-card-grid"><label class="full">Frage oder Aufgabe<input name="text" maxlength="600" value="${esc(q.text)}"></label><label>Antworttyp<select name="kind"><option value="choice" ${choice?'selected':''}>Multiple Choice</option><option value="free" ${!choice?'selected':''}>Freie Eingabe</option></select></label><label>Richtige Antwort<input name="answer" value="${esc(q.answer)}"></label><label class="full choices-label">Antwortoptionen – eine pro Zeile<textarea name="options" rows="4">${esc((q.options||[]).join('\n'))}</textarea></label><label>Tipp<input name="hint" maxlength="600" value="${esc(q.hint||'')}"></label><label>Lösung oder Muster<input name="solution" maxlength="600" value="${esc(q.solution||'')}"></label><label class="full">Englischer Vorlese-/Modelltext (optional)<input name="modelText" maxlength="2000" value="${esc(q.modelText||'')}"></label></div>`;$('questions').append(el);el.querySelector('[data-remove]').onclick=()=>{el.remove();renumber()};el.querySelector('[name=kind]').onchange=e=>syncChoice(el,e.target.value);syncChoice(el,choice?'choice':'free')}
+function renumber(){[...$('questions').children].forEach((el,i)=>el.querySelector('.question-card-header strong').textContent=`Aufgabe ${i+1}`)}
+function syncChoice(el,kind){el.querySelector('.choices-label').hidden=kind==='free'}
+function collect(){const subject=$('subject').value,grade=Number($('grade').value);const id=`custom:${subject}:${grade}:${(selected!==null?catalog.topics[selected].id.split(':').pop():Date.now().toString(36))}`;const questions=[...$('questions').children].map(el=>{const v=n=>el.querySelector(`[name="${n}"]`).value.trim();const kind=v('kind');const options=v('options').split('\n').map(s=>s.trim()).filter(Boolean);const answer=subject==='math'&&/^[-+]?\d+(?:[,.]\d+)?$/.test(v('answer'))?Number(v('answer').replace(',','.')):v('answer');const choiceOptions=kind==='choice'?[...new Set([String(answer),...options])]:undefined;return {text:v('text'),answer,options:choiceOptions,hint:v('hint'),solution:v('solution'),modelText:v('modelText')||undefined}}).filter(q=>q.text&&String(q.answer));return {id,title:$('title').value.trim(),subject,grade,skill:'custom',icon:'✎',description:$('description').value.trim(),explanation:$('explanation').value.trim(),difficulty:'medium',questions}}
+async function save(){const topic=collect();if(!topic.title)return show('Bitte einen Thementitel eingeben.');if(!topic.explanation)return show('Bitte eine Erklärung eingeben.');if(!topic.questions.length)return show('Bitte mindestens eine Aufgabe mit Frage und Antwort eingeben.');const subjectError=subjectSafe(topic);if(subjectError)return show(subjectError);const nextCatalog={...catalog,topics:catalog.topics.map(t=>({...t}))};if(selected===null)nextCatalog.topics.push(topic);else nextCatalog.topics[selected]=topic;const r=await fetch('/api/exercises',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(nextCatalog)});if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.error||'Speichern fehlgeschlagen')}catalog=await r.json();selected=catalog.topics.findIndex(t=>t.id===topic.id);renderTopics();edit(selected);show('Gespeichert. Die App wird beim nächsten Laden aktualisiert.')}function previewTopic(){
+  const topic=collect();
+  if(!topic.title||!topic.explanation||!topic.questions.length){show('Für eine Vorschau fehlen Thementitel, Erklärung oder Aufgaben.');return}
+  const preview=$('preview');
+  preview.hidden=false;
+  preview.innerHTML=`<p class="eyebrow">${esc(topic.subject)} · KLASSE ${topic.grade}</p><h3>${esc(topic.title)}</h3><p>${esc(topic.description||topic.explanation)}</p>`+
+    topic.questions.map((question,index)=>`<article><strong>${index+1}. ${esc(question.text)}</strong><div>${question.options?.length?question.options.map(option=>`<span class="preview-answer">${esc(String(option))}</span>`).join(''):esc(String(question.answer))}</div>${question.hint?`<small>Tipp: ${esc(question.hint)}</small>`:''}</article>`).join('');
+  show('Vorschau aktualisiert.');
+}
+function subjectSafe(topic){if(topic.subject==='math'&&topic.questions.some(q=>typeof q.answer!=='number'||!Number.isFinite(q.answer)))return 'Mathe-Aufgaben benötigen eine gültige Zahl als Antwort.';if(topic.questions.some(q=>q.options!==undefined&&q.options.length<2))return 'Multiple-Choice-Aufgaben brauchen mindestens zwei Antwortoptionen.';return ''}
+function show(text){$('message').textContent=text}
+function exportCatalog(){
+  const blob=new Blob([JSON.stringify(catalog,null,2)+'\n'],{type:'application/json'});
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement('a');
+  link.href=url;
+  link.download=`lernlabor-uebungen-${new Date().toISOString().slice(0,10)}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  show(`${catalog.topics.length} Themen als JSON exportiert.`);
+}
+function validateImportedCatalog(imported){
+  if(imported?.version!==1||!Array.isArray(imported.topics)) throw Error('Die Datei ist kein gültiger LernLabor-Übungskatalog.');
+  const ids=new Set();
+  for(const topic of imported.topics){
+    if(!topic?.id||ids.has(topic.id)) throw Error('Die Datei enthält doppelte oder ungültige Themen-ID.');
+    ids.add(topic.id);
+    if(!['math','german','english'].includes(topic.subject)||!Number.isInteger(topic.grade)||topic.grade<1||topic.grade>6||!topic.title?.trim()||!topic.explanation?.trim()||!Array.isArray(topic.questions)||!topic.questions.length) throw Error(`Ungültiges Thema: ${topic.title||'Ohne Titel'}`);
+    for(const question of topic.questions){
+      if(!question?.text?.trim()||question.answer===undefined||question.answer===null||String(question.answer).trim()==='') throw Error(`Ungültige Aufgabe in „${topic.title||'Ohne Titel'}“.`);
+      if(question.options!==undefined){
+        if(!Array.isArray(question.options)||question.options.length<2||!question.options.map(String).includes(String(question.answer))) throw Error(`Ungültige Antwortoptionen in „${topic.title||'Ohne Titel'}“.`);
+      }
+    }
+  }
+}
+async function importCatalog(file){
+  if(!file)return;
+  let imported;
+  try{imported=JSON.parse(await file.text())}catch{show('Die Datei enthält kein gültiges JSON.');return}
+  try{validateImportedCatalog(imported)}catch(error){show(error.message);return}
+  if(!confirm('Sollen alle vorhandenen Themen durch die importierte Datei ersetzt werden?'))return;
+  const response=await fetch('/api/exercises',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(imported)});
+  if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'Import fehlgeschlagen')}
+  catalog=await response.json();selected=null;renderTopics();newTopic();show(`${catalog.topics.length} Themen importiert und gespeichert.`);
+}
+$('preview-topic').onclick=previewTopic;
+$('export-catalog').onclick=exportCatalog;
+$('import-catalog').onclick=()=>$('import-file').click();
+$('import-file').onchange=event=>importCatalog(event.target.files[0]).catch(error=>show(error.message));
+$('new-topic').onclick=newTopic;$('add-question').onclick=()=>addQuestion();$('save-topic').onclick=()=>save().catch(e=>show(e.message));$('delete-topic').onclick=()=>{if(selected!==null&&confirm('Dieses Thema wirklich löschen?')){const nextCatalog={...catalog,topics:catalog.topics.filter((_,index)=>index!==selected)};fetch('/api/exercises',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(nextCatalog)}).then(r=>r.ok?r.json():r.json().catch(()=>({})).then(d=>Promise.reject(Error(d.error||'Löschen fehlgeschlagen')))).then(data=>{catalog=data;newTopic();show('Thema gelöscht.')}).catch(e=>show(e.message))}};
+load().then(()=>newTopic()).catch(e=>show(e.message));

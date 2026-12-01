@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>LernLabor – Übungs-Builder</title>
+  <link rel="stylesheet" href="/exercise-builder.css">
+  <script defer src="/exercise-builder.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header><p class="eyebrow">LOKALES ENTWICKLERWERKZEUG</p><h1>Übungen erstellen</h1><p>Erstellt Themen und Aufgaben für die Lern-App. Nur vom lokalen Builder erreichbar.</p></header>
+    <div class="layout">
+      <aside class="panel">
+        <div class="panel-heading">
+          <h2>Themen</h2>
+          <button id="new-topic" class="primary" type="button">+ Neues Thema</button>
+        </div>
+        <div class="catalog-actions">
+          <button id="export-catalog" type="button">JSON exportieren</button>
+          <button id="import-catalog" type="button">JSON importieren</button>
+          <input id="import-file" type="file" accept="application/json,.json" hidden>
+        </div>
+        <div id="topic-list"></div>
+      </aside>
+      <section class="panel" id="editor">
+        <h2 id="editor-title">Neues Thema</h2>
+        <div class="grid">
+          <label>Fach<select id="subject"><option value="english">Englisch</option><option value="german">Deutsch</option><option value="math">Mathe</option></select></label>
+          <label>Klasse<select id="grade"><option>3</option><option>4</option><option>5</option><option>6</option><option>1</option><option>2</option></select></label>
+          <label class="wide">Thementitel<input id="title" maxlength="80" placeholder="Zum Beispiel: Meine ersten Gespräche"></label>
+          <label class="wide">Kurzbeschreibung<textarea id="description" rows="2" maxlength="240"></textarea></label>
+          <label class="wide">Erklärung zum Thema<textarea id="explanation" rows="3" maxlength="1000"></textarea></label>
+        </div>
+        <div class="question-heading"><h3>Aufgaben</h3><button id="add-question" type="button">+ Aufgabe</button></div>
+        <div id="questions"></div>
+        <div class="actions"><button id="delete-topic" class="danger" type="button" hidden>Thema löschen</button><button id="preview-topic" type="button">Vorschau</button><button id="save-topic" class="primary" type="button">Thema speichern</button></div>
+        <section id="preview" class="preview" aria-live="polite" hidden></section>
+        <p id="message" role="status"></p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

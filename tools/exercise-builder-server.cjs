@@ -1,0 +1,124 @@
+#!/usr/bin/env node
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const app = path.join(root, 'Lern-App');
+const catalogFile = path.join(app, 'custom-exercises.js');
+const port = Number(process.env.EXERCISE_BUILDER_PORT || 4178);
+const host = '127.0.0.1';
+
+function send(res, status, data, type = 'application/json; charset=utf-8') {
+  const body = type.startsWith('application/json') ? JSON.stringify(data) : data;
+  res.writeHead(status, {
+    'Content-Type': type,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff'
+  });
+  res.end(body);
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', chunk => {
+      body += chunk;
+      if (body.length > 5e6) reject(Error('Zu viele Daten.'));
+    });
+    req.on('end', () => {
+      try { resolve(JSON.parse(body || '{}')); }
+      catch { reject(Error('Ungültiges JSON.')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+function readCatalog() {
+  try {
+    const text = fs.readFileSync(catalogFile, 'utf8');
+    const match = text.match(/var lernlaborCustomExercises\s*=\s*(\{.*?\});/s);
+    if (!match) throw Error('Katalogformat ungültig');
+    const catalog = JSON.parse(match[1]);
+    if (catalog.version !== 1 || !Array.isArray(catalog.topics)) throw Error('Katalogformat ungültig');
+    return catalog;
+  } catch (error) {
+    if (error.code === 'ENOENT') return { version: 1, topics: [] };
+    throw error;
+  }
+}
+
+function writeCatalog(catalog) {
+  const pending = `${catalogFile}.pending`;
+  fs.writeFileSync(pending, `// Lokal erstellte Übungen. Diese Datei wird vom Übungs-Builder verwaltet.\nvar lernlaborCustomExercises = ${JSON.stringify(catalog, null, 2)};\n`);
+  fs.renameSync(pending, catalogFile);
+}
+
+function validate(catalog) {
+  if (catalog?.version !== 1 || !Array.isArray(catalog.topics)) throw Error('Ungültiger Katalog');
+  const ids = new Set();
+  for (const topic of catalog.topics) {
+    if (!/^custom:(math|german|english):[1-6]:[a-z0-9-]+$/.test(topic?.id || '')) throw Error('Ungültige Themen-ID');
+    if (ids.has(topic.id)) throw Error('Themen-ID kommt doppelt vor');
+    ids.add(topic.id);
+    if (!['math', 'german', 'english'].includes(topic.subject) || !Number.isInteger(topic.grade) || topic.grade < 1 || topic.grade > 6 || !topic.title?.trim() || !topic.explanation?.trim() || !Array.isArray(topic.questions) || !topic.questions.length) throw Error('Ungültiges Thema');
+    for (const question of topic.questions) {
+      if (!question?.text?.trim() || question.answer === undefined || question.answer === null || String(question.answer).trim() === '') throw Error('Ungültige Aufgabe');
+      if (question.options !== undefined) {
+        if (!Array.isArray(question.options) || question.options.length < 2) throw Error('Ungültige Antwortoptionen');
+        if (!question.options.map(String).includes(String(question.answer))) throw Error('Die richtige Antwort muss unter den Antwortoptionen stehen');
+      }
+    }
+  }
+  return true;
+}
+
+function serveFile(res, file, type) {
+  try {
+    const stat = fs.statSync(file);
+    if (!stat.isFile()) throw Error('missing');
+    res.writeHead(200, {
+      'Content-Type': type,
+      'Cache-Control': 'no-store',
+      'Content-Length': stat.size,
+      'X-Content-Type-Options': 'nosniff'
+    });
+    fs.createReadStream(file).pipe(res);
+  } catch {
+    send(res, 404, { error: 'Not found' });
+  }
+}
+
+function createServer() {
+  return http.createServer(async (req, res) => {
+    const hostHeader = req.headers.host || '';
+    if (!['127.0.0.1', 'localhost'].includes(hostHeader.split(':')[0])) return send(res, 403, { error: 'Nur lokal erlaubt' });
+    const origin = req.headers.origin;
+    if (origin && ![`http://127.0.0.1:${port}`, `http://localhost:${port}`].includes(origin)) return send(res, 403, { error: 'Cross-origin verweigert' });
+
+    const url = new URL(req.url, `http://${hostHeader}`);
+    try {
+      if (url.pathname === '/' || url.pathname === '/exercise-builder.html') return serveFile(res, path.join(__dirname, 'exercise-builder.html'), 'text/html; charset=utf-8');
+      if (url.pathname === '/exercise-builder.css') return serveFile(res, path.join(__dirname, 'exercise-builder.css'), 'text/css; charset=utf-8');
+      if (url.pathname === '/exercise-builder.js') return serveFile(res, path.join(__dirname, 'exercise-builder.js'), 'text/javascript; charset=utf-8');
+      if (url.pathname === '/api/exercises' && req.method === 'GET') return send(res, 200, readCatalog());
+      if (url.pathname === '/api/exercises' && req.method === 'PUT') {
+        const catalog = await readJson(req);
+        validate(catalog);
+        writeCatalog(catalog);
+        return send(res, 200, catalog);
+      }
+      return send(res, 404, { error: 'Not found' });
+    } catch (error) {
+      return send(res, 400, { error: error.message || 'Anfrage fehlgeschlagen' });
+    }
+  });
+}
+
+if (require.main === module) {
+  const server = createServer();
+  server.listen(port, host, () => console.log(`Übungs-Builder: http://${host}:${port}/exercise-builder.html`));
+}
+
+module.exports = { catalogFile, validate, readCatalog, writeCatalog, createServer };
