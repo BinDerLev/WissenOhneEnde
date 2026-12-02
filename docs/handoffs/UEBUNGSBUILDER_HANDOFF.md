@@ -25,6 +25,8 @@ Bei weiteren relevanten Design- oder Verhaltensentscheidungen nachfragen. Der Nu
 - Ungespeicherte Formulare werden beim Wechseln, Importieren und Verlassen geschützt; ein Export enthält gültige Änderungen aus dem offenen Formular.
 - Vorschau und Lern-App verwenden dieselbe Antwortvergleichslogik, einschließlich Zahlen/Toleranz sowie Englisch-Normalisierung.
 - Der Builder hat automatisierte Tests für Entwurfsvalidierung, Antwortvergleich und API-CRUD/Import.
+- Die Oberfläche kann auch über WebStorms statischen Projektserver (`localhost:63342/.../tools/exercise-builder.html`) geladen werden; CSS/Skripte nutzen relative URLs und die Daten-API bleibt auf `127.0.0.1:4178`.
+- Die API erlaubt CORS nur für den Builder-eigenen Ursprung und die lokalen WebStorm-Ursprünge auf Port 63342.
 - Der Builder ist nicht in der normalen App verlinkt.
 
 ## Wichtiger Datenhinweis
@@ -54,7 +56,7 @@ Builder starten:
 node tools/exercise-builder-server.cjs
 ```
 
-Dann `http://127.0.0.1:4178/exercise-builder.html` öffnen. Die URL `http://127.0.0.1:4178/api/exercises` liefert den gespeicherten Katalog.
+Dann entweder `http://127.0.0.1:4178/exercise-builder.html` öffnen oder die HTML-Datei über WebStorms Projektserver auf Port 63342. Für den WebStorm-Weg muss der Node-Builder-Server zusätzlich laufen, weil er die Katalog-API bereitstellt. Die API-Adresse lautet `http://127.0.0.1:4178/api/exercises`.
 
 Letzte erfolgreich ausgeführten Prüfungen:
 

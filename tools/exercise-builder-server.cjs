@@ -95,7 +95,27 @@ function createServer({ catalogPath = catalogFile, serverPort = port } = {}) {
     const hostHeader = req.headers.host || '';
     if (!['127.0.0.1', 'localhost'].includes(hostHeader.split(':')[0])) return send(res, 403, { error: 'Nur lokal erlaubt' });
     const origin = req.headers.origin;
-    if (origin && ![`http://127.0.0.1:${serverPort}`, `http://localhost:${serverPort}`].includes(origin)) return send(res, 403, { error: 'Cross-origin verweigert' });
+    const allowedOrigins = [
+      `http://127.0.0.1:${serverPort}`,
+      `http://localhost:${serverPort}`,
+      'http://localhost:63342',
+      'http://127.0.0.1:63342'
+    ];
+    if (origin && !allowedOrigins.includes(origin)) return send(res, 403, { error: 'Cross-origin verweigert' });
+    if (origin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+    }
+    if (req.method === 'OPTIONS') {
+      if (!origin) return send(res, 403, { error: 'Cross-origin verweigert' });
+      res.writeHead(204, {
+        'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+        'Access-Control-Max-Age': '600',
+        'Vary': 'Origin'
+      });
+      return res.end();
+    }
 
     const url = new URL(req.url, `http://${hostHeader}`);
     try {

@@ -67,3 +67,36 @@ test('builder API imports a complete catalog and leaves it intact after invalid 
     assert.deepEqual((await (await fetch(`${base}/api/exercises`)).json()).topics.map(item => item.title), ['Testthema', 'Zweites Thema']);
   });
 });
+
+test('builder API permits only the local WebStorm preview origin with preflight support', async () => {
+  await withBuilder(async base => {
+    const preflight = await fetch(`${base}/api/exercises`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:63342',
+        'Access-Control-Request-Method': 'PUT',
+        'Access-Control-Request-Headers': 'content-type'
+      }
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), 'http://localhost:63342');
+    assert.match(preflight.headers.get('access-control-allow-methods'), /PUT/);
+
+    const response = await fetch(`${base}/api/exercises`, { headers: { Origin: 'http://localhost:63342' } });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('access-control-allow-origin'), 'http://localhost:63342');
+
+    const rejected = await fetch(`${base}/api/exercises`, { headers: { Origin: 'http://localhost:63343' } });
+    assert.equal(rejected.status, 403);
+  });
+});
+
+test('builder uses relative assets for IDE previews and its local API for data', () => {
+  const html = fs.readFileSync(path.resolve(__dirname, '../../tools/exercise-builder.html'), 'utf8');
+  const script = fs.readFileSync(path.resolve(__dirname, '../../tools/exercise-builder.js'), 'utf8');
+  assert.match(html, /src="\.\.\/Lern-App\/lesson-session\.js"/);
+  assert.match(html, /href="\.\/exercise-builder\.css"/);
+  assert.match(html, /src="\.\/exercise-builder-model\.js"/);
+  assert.match(html, /src="\.\/exercise-builder\.js"/);
+  assert.match(script, /127\.0\.0\.1:4178/);
+});
