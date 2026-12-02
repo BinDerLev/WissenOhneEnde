@@ -1,4 +1,5 @@
-let catalog={version:1,topics:[]},selected=null;
+let catalog={version:1,topics:[]},selected=null,previewQuestionIndex=0;
+const previewAttempts=new Map();
 const $=id=>document.getElementById(id);
 async function load(){const r=await fetch('/api/exercises');if(!r.ok)throw Error('Katalog konnte nicht geladen werden');catalog=await r.json();renderTopics();}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -10,13 +11,48 @@ function addQuestion(q=blankQuestion()){const i=$('questions').children.length;c
 function renumber(){[...$('questions').children].forEach((el,i)=>el.querySelector('.question-card-header strong').textContent=`Aufgabe ${i+1}`)}
 function syncChoice(el,kind){el.querySelector('.choices-label').hidden=kind==='free'}
 function collect(){const subject=$('subject').value,grade=Number($('grade').value);const id=`custom:${subject}:${grade}:${(selected!==null?catalog.topics[selected].id.split(':').pop():Date.now().toString(36))}`;const questions=[...$('questions').children].map(el=>{const v=n=>el.querySelector(`[name="${n}"]`).value.trim();const kind=v('kind');const options=v('options').split('\n').map(s=>s.trim()).filter(Boolean);const answer=subject==='math'&&/^[-+]?\d+(?:[,.]\d+)?$/.test(v('answer'))?Number(v('answer').replace(',','.')):v('answer');const choiceOptions=kind==='choice'?[...new Set([String(answer),...options])]:undefined;return {text:v('text'),answer,options:choiceOptions,hint:v('hint'),solution:v('solution'),modelText:v('modelText')||undefined}}).filter(q=>q.text&&String(q.answer));return {id,title:$('title').value.trim(),subject,grade,skill:'custom',icon:'✎',description:$('description').value.trim(),explanation:$('explanation').value.trim(),difficulty:'medium',questions}}
-async function save(){const topic=collect();if(!topic.title)return show('Bitte einen Thementitel eingeben.');if(!topic.explanation)return show('Bitte eine Erklärung eingeben.');if(!topic.questions.length)return show('Bitte mindestens eine Aufgabe mit Frage und Antwort eingeben.');const subjectError=subjectSafe(topic);if(subjectError)return show(subjectError);const nextCatalog={...catalog,topics:catalog.topics.map(t=>({...t}))};if(selected===null)nextCatalog.topics.push(topic);else nextCatalog.topics[selected]=topic;const r=await fetch('/api/exercises',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(nextCatalog)});if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.error||'Speichern fehlgeschlagen')}catalog=await r.json();selected=catalog.topics.findIndex(t=>t.id===topic.id);renderTopics();edit(selected);show('Gespeichert. Die App wird beim nächsten Laden aktualisiert.')}function previewTopic(){
+async function save(){const topic=collect();if(!topic.title)return show('Bitte einen Thementitel eingeben.');if(!topic.explanation)return show('Bitte eine Erklärung eingeben.');if(!topic.questions.length)return show('Bitte mindestens eine Aufgabe mit Frage und Antwort eingeben.');const subjectError=subjectSafe(topic);if(subjectError)return show(subjectError);const nextCatalog={...catalog,topics:catalog.topics.map(t=>({...t}))};if(selected===null)nextCatalog.topics.push(topic);else nextCatalog.topics[selected]=topic;const r=await fetch('/api/exercises',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(nextCatalog)});if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.error||'Speichern fehlgeschlagen')}catalog=await r.json();selected=catalog.topics.findIndex(t=>t.id===topic.id);renderTopics();edit(selected);show('Gespeichert. Die App wird beim nächsten Laden aktualisiert.')}function renderPreviewQuestion(topic){
+  const preview=$('preview');
+  const question=topic.questions[previewQuestionIndex];
+  const questionCount=topic.questions.length;
+  const attempt=previewAttempts.get(previewQuestionIndex)||{correct:false,message:'',lastAnswer:''};
+  const options=question.options?.length
+    ? `<div class="options-list" role="group" aria-label="Wähle deine Antwort">${question.options.map((option,index)=>{const choice=String(option),isCorrect=choice===String(question.answer),isMistake=!attempt.correct&&choice===attempt.lastAnswer;return `<button class="option-button${attempt.correct&&isCorrect?' is-correct':''}${isMistake?' is-mistake':''}" type="button" data-answer="${esc(choice)}" ${attempt.correct?'disabled':''}><span class="option-letter" aria-hidden="true">${String.fromCharCode(65+index)}</span><span class="option-text">${esc(choice)}</span><span class="option-status" aria-hidden="true">${attempt.correct&&isCorrect?'✓':isMistake?'↻':'→'}</span></button>`}).join('')}</div>`
+    : `<form class="answer-form"><label class="sr-only" for="preview-answer">Deine Antwort</label><input class="answer-input" id="preview-answer" type="text" placeholder="Deine Antwort" required ${attempt.correct?'disabled':''}><button class="primary-button" type="submit" ${attempt.correct?'disabled':''}>Prüfen</button></form>`;
+  preview.innerHTML=`<div class="preview-toolbar"><p>${esc(topic.title)}</p><div class="preview-progress-wrap"><span>Aufgabe ${previewQuestionIndex+1} von ${questionCount}</span><div class="preview-progress" aria-hidden="true">${topic.questions.map((_,index)=>`<span class="${index===previewQuestionIndex?'active':''}"></span>`).join('')}</div></div></div><article class="exercise-card"><div class="exercise-prompt"><h2 class="question">${esc(question.text)}</h2>${question.modelText?'<div class="english-audio"><button class="secondary-button" type="button" disabled>▶ Anhören und nachsprechen</button><p class="section-copy">Deine Aussprache wird nicht automatisch bewertet.</p></div>':''}</div><div class="exercise-answer"><h2 class="answer-title">${question.options?.length?'Wähle deine Antwort':'Gib deine Antwort ein'}</h2>${options}<p class="feedback${attempt.correct?' correct':attempt.message?' incorrect':''}" role="status">${esc(attempt.message)}</p></div></article><div class="exercise-actions">${question.hint?'<button class="hint-button" type="button" data-hint-toggle>Tipp anzeigen</button>':''}<div class="preview-navigation"><button class="preview-step" type="button" data-step="-1" ${previewQuestionIndex===0?'disabled':''}>← Vorherige</button><button class="preview-step" type="button" data-step="1" ${previewQuestionIndex===questionCount-1?'disabled':''}>Nächste →</button></div>${question.hint?`<p class="preview-hint" hidden>${esc(question.hint)}</p>`:''}</div>`;
+  const submitAnswer=answer=>{
+    const normalize=value=>String(value).trim().toLocaleLowerCase('de-DE');
+    const correct=normalize(answer)===normalize(question.answer);
+    const message=correct?'Richtig!':question.options?.length?'Noch nicht ganz. Versuch es noch einmal.':'Noch nicht ganz. Prüfe deine Antwort und versuche es erneut.';
+    previewAttempts.set(previewQuestionIndex,{correct,message,lastAnswer:correct?'':String(answer)});
+    renderPreviewQuestion(topic);
+  };
+  preview.querySelectorAll('[data-answer]').forEach(button=>button.onclick=()=>submitAnswer(button.dataset.answer));
+  preview.querySelector('.answer-form')?.addEventListener('submit',event=>{
+    event.preventDefault();
+    const input=preview.querySelector('.answer-input');
+    if(input.value.trim())submitAnswer(input.value);
+    else input.focus();
+  });
+  preview.querySelector('[data-hint-toggle]')?.addEventListener('click',event=>{
+    const hint=preview.querySelector('.preview-hint');
+    hint.hidden=!hint.hidden;
+    event.currentTarget.textContent=hint.hidden?'Tipp anzeigen':'Tipp ausblenden';
+  });
+  preview.querySelectorAll('[data-step]').forEach(button=>button.onclick=()=>{
+    previewQuestionIndex+=Number(button.dataset.step);
+    renderPreviewQuestion(topic);
+  });
+}
+function previewTopic(){
   const topic=collect();
   if(!topic.title||!topic.explanation||!topic.questions.length){show('Für eine Vorschau fehlen Thementitel, Erklärung oder Aufgaben.');return}
   const preview=$('preview');
   preview.hidden=false;
-  preview.innerHTML=`<p class="eyebrow">${esc(topic.subject)} · KLASSE ${topic.grade}</p><h3>${esc(topic.title)}</h3><p>${esc(topic.description||topic.explanation)}</p>`+
-    topic.questions.map((question,index)=>`<article><strong>${index+1}. ${esc(question.text)}</strong><div>${question.options?.length?question.options.map(option=>`<span class="preview-answer">${esc(String(option))}</span>`).join(''):esc(String(question.answer))}</div>${question.hint?`<small>Tipp: ${esc(question.hint)}</small>`:''}</article>`).join('');
+  previewQuestionIndex=Math.min(previewQuestionIndex,topic.questions.length-1);
+  previewAttempts.clear();
+  preview.dataset.topicTitle=topic.title;
+  renderPreviewQuestion(topic);
   show('Vorschau aktualisiert.');
 }
 function subjectSafe(topic){if(topic.subject==='math'&&topic.questions.some(q=>typeof q.answer!=='number'||!Number.isFinite(q.answer)))return 'Mathe-Aufgaben benötigen eine gültige Zahl als Antwort.';if(topic.questions.some(q=>q.options!==undefined&&q.options.length<2))return 'Multiple-Choice-Aufgaben brauchen mindestens zwei Antwortoptionen.';return ''}

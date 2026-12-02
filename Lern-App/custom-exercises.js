@@ -14,9 +14,9 @@ var lernlaborCustomExercises = {
       "difficulty": "medium",
       "questions": [
         {
-          "text": "1+1",
-          "answer": "2",
-          "hint": "rechne",
+          "text": "Ist einkaufen ein Nomen?",
+          "answer": "Nein",
+          "hint": "Nomen Kann Man annfassen",
           "solution": ""
         }
       ]
