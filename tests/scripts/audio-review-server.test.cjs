@@ -17,7 +17,7 @@ test('audio responses support full, bounded, open-ended and suffix byte ranges',
   const server = {listen() {}, on() {}};
   const context = vm.createContext({require:name=>name==='node:http' ? {createServer:fn=>{handler=fn;return server;}} : name === '../Lern-App/audio-reviews.js' ? audioReviews : require(name),
     __dirname:path.join(root,'scripts'), process, console, URL, setTimeout, clearTimeout});
-  vm.runInContext(fs.readFileSync(path.resolve(__dirname,'../audio-review-server.cjs'),'utf8'),context);
+  vm.runInContext(fs.readFileSync(path.resolve(__dirname,'../../scripts/audio-review-server.cjs'),'utf8'),context);
   async function request(range, method = 'GET') {
     const chunks = [];
     const response = new Writable({write(chunk, encoding, done) { chunks.push(chunk); done(); }});
@@ -55,7 +55,7 @@ test('apply API validates cleanup selection and returns the updated catalogue an
   const app = path.join(root,'Lern-App');
   fs.mkdirSync(path.join(app,'audio/english/review-previews'),{recursive:true});
   fs.mkdirSync(path.join(root,'scripts'));
-  fs.copyFileSync(path.resolve(__dirname,'../apply-audio-corrections.cjs'),path.join(root,'scripts/apply-audio-corrections.cjs'));
+  fs.copyFileSync(path.resolve(__dirname,'../../scripts/apply-audio-corrections.cjs'),path.join(root,'scripts/apply-audio-corrections.cjs'));
   fs.copyFileSync(path.resolve(__dirname,'../../Lern-App/audio-reviews.js'),path.join(app,'audio-reviews.js'));
   const file = `audio/english/${'1'.repeat(24)}.mp3`, previewFile = `audio/english/review-previews/${'2'.repeat(24)}.mp3`;
   const voice = {id:'bf_emma',signature:'test'};
@@ -67,7 +67,7 @@ test('apply API validates cleanup selection and returns the updated catalogue an
   let handler;
   const context = vm.createContext({require:name=>name==='node:http' ? {createServer:fn=>{handler=fn;return {listen(){},on(){}};}} : name === '../Lern-App/audio-reviews.js' ? audioReviews : require(name),
     __dirname:path.join(root,'scripts'),process,console,URL,setTimeout,clearTimeout});
-  vm.runInContext(fs.readFileSync(path.resolve(__dirname,'../audio-review-server.cjs'),'utf8'),context);
+  vm.runInContext(fs.readFileSync(path.resolve(__dirname,'../../scripts/audio-review-server.cjs'),'utf8'),context);
   async function request(url,body) {
     const req = Readable.from(body===undefined ? [] : [JSON.stringify(body)]);
     Object.assign(req,{url,method:body===undefined ? 'GET' : 'POST',headers:{host:'127.0.0.1:4177'}});
@@ -106,7 +106,7 @@ test('offline reports reconcile with the HTTP store by recording, retaining note
     },
     __dirname: path.join(root, 'scripts'), process, console, URL
   });
-  vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../audio-review-server.cjs'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../../scripts/audio-review-server.cjs'), 'utf8'), context);
 
   let online = true;
   async function post(url, options) {

@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-require("../Lern-App/lesson-session.js");
+require("../../Lern-App/lesson-session.js");
 
 const session = globalThis.LernLessonSession;
 const noWarmup = () => null;

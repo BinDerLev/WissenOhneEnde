@@ -62,7 +62,7 @@ function createGame({ reducedMotion = false } = {}) {
     setTimeout: callback => { const id = ++timerId; timers.set(id, callback); return id },
     clearTimeout: id => timers.delete(id)
   })
-  vm.runInContext(fs.readFileSync(`${__dirname}/../chess.js`, 'utf8'), context)
+  vm.runInContext(fs.readFileSync(`${__dirname}/../../../games/chess/chess.js`, 'utf8'), context)
   return {
     run: code => vm.runInContext(code, context),
     read: code => JSON.parse(JSON.stringify(vm.runInContext(code, context))),

@@ -8,7 +8,7 @@ const context = vm.createContext({
   window: { addEventListener() {}, setInterval() {} },
   localStorage: { getItem: () => null, setItem() {} },
 });
-vm.runInContext(fs.readFileSync(`${__dirname}/../script.js`, 'utf8'), context);
+vm.runInContext(fs.readFileSync(`${__dirname}/../../../games/2048/script.js`, 'utf8'), context);
 const evaluate = code => JSON.parse(JSON.stringify(vm.runInContext(code, context)));
 const board = row => [row, [0,0,0,0], [0,0,0,0], [0,0,0,0]];
 function move(input, direction) {

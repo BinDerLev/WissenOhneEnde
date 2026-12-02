@@ -5,7 +5,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const vm = require('node:vm');
 const {test} = require('node:test');
-const {applyCorrections,readCatalogue} = require('../apply-audio-corrections.cjs');
+const {applyCorrections,readCatalogue} = require('../../scripts/apply-audio-corrections.cjs');
 
 function fixture(callback) {
   const app = fs.mkdtempSync(path.join(os.tmpdir(),'apply-audio-test-'));

@@ -12,7 +12,7 @@ function loadTopics(seed = 0x29a) {
   };
   const context = vm.createContext({ Math: math });
   for (const filename of ["english.js", "topics.js"]) {
-    const file = path.join(__dirname, "..", "Lern-App", filename);
+    const file = path.join(__dirname, "..", "..", "Lern-App", filename);
     vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename });
   }
   return context.LernTopics;

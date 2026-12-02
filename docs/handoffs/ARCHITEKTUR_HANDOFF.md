@@ -7,7 +7,7 @@ Setze im Repository WissenOhneEnde drei Änderungen um. Beginne mit der Einmalei
 - Die Lern-App startet über [Lern-App/index.html](../../Lern-App/index.html) und lädt klassische Browser-Skripte. Der GameHub startet über [index.html](../../index.html) und verwendet [script.js](../../gamehub/script.js). Beide laufen im Browser mit demselben Browserspeicher, wenn sie unter derselben Adresse bereitgestellt werden.
 - Die Umsetzung baut auf Commit `ba10490` auf. Darin sind die Einmaleins-Zeitregel und die neue Abschlussfeier bereits enthalten. Prüfe zu Beginn `git status --short` und `git diff` auf weitere lokale Änderungen und erhalte sie bei der Umsetzung.
 - Zeilenangaben sind Suchhilfen. Orientiere dich bei verschobenen Zeilen an den Funktionsnamen. Die Umsetzung soll mit den vorhandenen statischen HTML-Einstiegspunkten und Node-Tests funktionieren. Lade neue Browser-Skripte vor den jeweiligen Aufrufern und passe bei Bedarf die Ladefolge im Test-Harness an.
-- `node tests/learning-and-gamehub.test.cjs` lief in der Analyse vier Tests weit und brach anschließend an Zeile 345 ab. Derselbe Fehler trat im eingecheckten Referenzstand auf. Die beiden Prüfungen für `#progress-count` erwarten ein entferntes Element. Aktualisiere diese Prüfungen auf das vorhandene `#progress-track` und dessen `aria-valuenow` für 1 und 2 gelöste Aufgaben. Prüfe danach den Ausgangsstand erneut und halte weitere bereits vorhandene Fehler fest, falls welche sichtbar werden.
+- `node --test tests/integration/learning-and-gamehub.test.cjs` lief in der Analyse vier Tests weit und brach anschließend an Zeile 345 ab. Derselbe Fehler trat im eingecheckten Referenzstand auf. Die beiden Prüfungen für `#progress-count` erwarten ein entferntes Element. Aktualisiere diese Prüfungen auf das vorhandene `#progress-track` und dessen `aria-valuenow` für 1 und 2 gelöste Aufgaben. Prüfe danach den Ausgangsstand erneut und halte weitere bereits vorhandene Fehler fest, falls welche sichtbar werden.
 
 ## 1. Einmaleins-Auswertung zusammenführen
 
@@ -68,7 +68,7 @@ In der Lern-App sind `persistProgress`, `syncPlatformUnlock`, `finishLesson` und
 
 Bündele Erkennung gleicher Aufgaben, gespeicherte Aufgabenhistorie und Auswahl für reguläre Übungen. Verwende die vorhandenen Aufgabenquellen für Mathe, Deutsch und [Englisch](../../Lern-App/english.js). Das adaptive Einmaleins bleibt in seinem eigenen Modul.
 
-Suche in [Lern-App/script.js](../../Lern-App/script.js) nach `loadQuestionHistory`, `questionHistoryKey`, `rememberQuestions`, `questionIdentity`, `makeUniqueQuestions` und `startLesson`. Die bisherigen Tests in [tests/learning-and-gamehub.test.cjs](../../tests/learning-and-gamehub.test.cjs) zu endlichen Aufgabenpools, mehreren Deutsch-Runden, gespeicherter Historie und Speicherfehlern sind die Referenz.
+Suche in [Lern-App/script.js](../../Lern-App/script.js) nach `loadQuestionHistory`, `questionHistoryKey`, `rememberQuestions`, `questionIdentity`, `makeUniqueQuestions` und `startLesson`. Die bisherigen Tests in [learning-and-gamehub.test.cjs](../../tests/integration/learning-and-gamehub.test.cjs) zu endlichen Aufgabenpools, mehreren Deutsch-Runden, gespeicherter Historie und Speicherfehlern sind die Referenz.
 
 ### Umsetzung und Abnahme
 
@@ -80,6 +80,6 @@ Suche in [Lern-App/script.js](../../Lern-App/script.js) nach `loadQuestionHistor
 
 ## Abschluss der Umsetzung
 
-- Führe nach jedem Abschnitt `node tests/learning-and-gamehub.test.cjs` und die neuen gezielten Regressionstests aus. Teste bevorzugt über die fachlichen Module und die bestehenden Seiteneinstiege. Nutze die vorhandenen DOM- und Speicher-Harnesses für Web-Integrationstests.
+- Führe nach jedem Abschnitt `node --test tests/integration/learning-and-gamehub.test.cjs` und die neuen gezielten Regressionstests aus. Teste bevorzugt über die fachlichen Module und die bestehenden Seiteneinstiege. Nutze die vorhandenen DOM- und Speicher-Harnesses für Web-Integrationstests.
 - Starte für die Browserprüfung im Repository `python3 -m http.server 8000`. Öffne `http://localhost:8000/` und `http://localhost:8000/Lern-App/` unter derselben Adresse mit frischem Testprofil oder getrenntem Browserprofil. Prüfe die Skript-Ladefolge, Lernprofilwechsel, Bestzeiten, Münzen über beide Seiten sowie eine reguläre und eine englische Übung. Prüfe zusätzlich einen vorhandenen Spielstand mit den alten Schlüsseln.
 - Gib bei der Übergabe der Umsetzung die geänderten Stellen, ausgeführten Tests und die gewählte Migration des Münzstands an. Benenne verbleibende Fehler mit Reproduktionsschritten.

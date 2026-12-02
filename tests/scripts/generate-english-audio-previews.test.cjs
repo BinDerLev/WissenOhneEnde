@@ -14,7 +14,7 @@ test('PE uses its default pronunciation only until a custom spoken text is suppl
     `const englishAudioManifest = ${JSON.stringify({PE:file})}; const englishAudioVoice = ${JSON.stringify(voice)};`);
   const input = path.join(root, 'reviews.json');
   fs.writeFileSync(input, JSON.stringify({version:1,reviews:[{text:'PE',file,status:'bad'}]}));
-  const source = fs.readFileSync(path.resolve(__dirname, '../generate-english-audio-previews.cjs'), 'utf8');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../scripts/generate-english-audio-previews.cjs'), 'utf8');
   function run(text) {
     let catalogue;
     const context = vm.createContext({

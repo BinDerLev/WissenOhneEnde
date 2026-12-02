@@ -3,11 +3,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const test = require('node:test');
-const { validate } = require('../tools/exercise-builder-server.cjs');
+const { validate } = require('../../tools/exercise-builder-server.cjs');
 
 test('custom exercise catalog loads in browser context', () => {
   const context = vm.createContext({});
-  vm.runInContext(fs.readFileSync(path.resolve(__dirname, 'custom-exercises.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../../Lern-App/custom-exercises.js'), 'utf8'), context);
   const catalog = JSON.parse(JSON.stringify(context.lernlaborCustomExercises));
   assert.equal(catalog.version, 1);
   assert.ok(Array.isArray(catalog.topics));

@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 spec = importlib.util.spec_from_file_location(
-    "build_english_audio", Path(__file__).resolve().parents[1] / "build_english_audio.py")
+    "build_english_audio", Path(__file__).resolve().parents[2] / "scripts" / "build_english_audio.py")
 audio = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audio)
 

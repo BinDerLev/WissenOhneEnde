@@ -1,7 +1,7 @@
 """Generate all marked English clips once; the website needs only the MP3 files.
 
 Use the pinned requirements in requirements-english-audio.txt. Model downloads
-are explicit setup steps documented in Lern-App/ENGLISCH_NRW.md.
+are explicit setup steps documented in docs/lern-app/ENGLISCH_NRW.md.
 """
 import argparse
 import concurrent.futures
@@ -82,7 +82,7 @@ def main():
     for filename, checksum in [("kokoro-v1.0.onnx", voice["modelSha256"]), ("voices-v1.0.bin", voice["voicesSha256"])]:
         source = Path(args.model_dir) / filename
         if not source.exists():
-            raise SystemExit(f"Missing {source}; see Lern-App/ENGLISCH_NRW.md for model setup.")
+            raise SystemExit(f"Missing {source}; see docs/lern-app/ENGLISCH_NRW.md for model setup.")
         if hashlib.sha256(source.read_bytes()).hexdigest() != checksum:
             raise SystemExit(f"Model checksum does not match: {source}")
     encoder = shutil.which("lame") or "/opt/homebrew/bin/lame"

@@ -5,7 +5,7 @@ Arbeite auf der bereits vorhandenen Umsetzung weiter. Die erste [Übergabedatei]
 ## Arbeitsstand
 
 - Die drei neuen Module `coins.js`, `Lern-App/multiplication.js` und `Lern-App/questions.js` lagen bei der Prüfung zusammen mit Änderungen an den Seiteneinstiegen und Tests im Arbeitsbaum auf Basis von `ba10490`. Prüfe `git status --short` vor dem Bearbeiten und übernimm die vorhandene Arbeit in den aktuellen Stand.
-- `node tests/learning-and-gamehub.test.cjs` lief bei der Prüfung mit 65 erfolgreichen Tests durch. Die folgenden Befunde wurden zusätzlich mit gezielten Proben im vorhandenen Node-Harness geprüft. Lass die bestehende Testabdeckung erhalten und ergänze die fehlenden Fälle.
+- `node --test tests/integration/learning-and-gamehub.test.cjs` lief bei der Prüfung mit 65 erfolgreichen Tests durch. Die folgenden Befunde wurden zusätzlich mit gezielten Proben im vorhandenen Node-Harness geprüft. Lass die bestehende Testabdeckung erhalten und ergänze die fehlenden Fälle.
 - Die Dateiverweise führen zur jeweiligen Datei. Verwende die genannten Funktionsnamen zur Orientierung, falls sich die Zeilen verschoben haben.
 
 ## 1. Münzbuchung bei Speicherfehlern korrigieren
@@ -47,7 +47,7 @@ In [Lern-App/multiplication.js](../../Lern-App/multiplication.js) existiert `rep
 
 ## 4. Zeitmessung über den Übungsablauf absichern
 
-In [tests/learning-and-gamehub.test.cjs](../../tests/learning-and-gamehub.test.cjs) heißt ein Test `tips and revealed solutions interrupt the measurement`. Er übergibt der Zeitsteuerung zweimal `true` und prüft, dass die Messung weiterläuft. Der Name beschreibt daher keinen geprüften Ablauf.
+In [learning-and-gamehub.test.cjs](../../tests/integration/learning-and-gamehub.test.cjs) heißt ein Test `tips and revealed solutions interrupt the measurement`. Er übergibt der Zeitsteuerung zweimal `true` und prüft, dass die Messung weiterläuft. Der Name beschreibt daher keinen geprüften Ablauf.
 
 - Ersetze ihn durch Tests mit kontrollierter Zeit. Beispiel: Aufgabe bei 1.000 ms anzeigen, Tipp bei 2.000 ms öffnen, bei 5.000 ms zur Aufgabe zurückkehren und bei 6.000 ms antworten. Erfasst werden 2.000 ms aktive Zeit und ein unterstützter Erstversuch. Dieser Versuch verändert Median, Bestzeit und Durchschnitt nicht.
 - Prüfe außerdem die Lösungsanzeige vor jedem Antwortversuch. Sie ergibt einen unterstützten, falschen Erstversuch ohne Messwert und lässt beim späteren Weitergehen keinen zweiten Versuch entstehen. Prüfe das Pausieren und Fortsetzen beim Hintergrund-Tab und beim offenen Profil-Dialog.
@@ -55,4 +55,4 @@ In [tests/learning-and-gamehub.test.cjs](../../tests/learning-and-gamehub.test.c
 
 ## Fertigmeldung
 
-Führe am Ende `node tests/learning-and-gamehub.test.cjs` und `git diff --check` aus. Prüfe im Browser, wenn verfügbar, die Münzzählung über beide Seiten, Lernprofilwechsel und Bestzeitanzeige. Nenne in der Fertigmeldung die maßgebliche Münzquelle, die bestandenen Regressionstests und gegebenenfalls ausstehende Browserprüfungen.
+Führe am Ende `node --test tests/integration/learning-and-gamehub.test.cjs` und `git diff --check` aus. Prüfe im Browser, wenn verfügbar, die Münzzählung über beide Seiten, Lernprofilwechsel und Bestzeitanzeige. Nenne in der Fertigmeldung die maßgebliche Münzquelle, die bestandenen Regressionstests und gegebenenfalls ausstehende Browserprüfungen.

@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 
-const root = path.join(__dirname, "..");
+const root = path.join(__dirname, "../..");
 const learningAppHtmlPath = path.join(root, "Lern-App", "index.html");
 const gameHubPath = path.join(root, "gamehub", "script.js");
 const learningAppHtml = fs.readFileSync(learningAppHtmlPath, "utf8");

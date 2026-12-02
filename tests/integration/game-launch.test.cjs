@@ -4,11 +4,12 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
+const root = path.resolve(__dirname, "../..");
 const balanceKey = "gamehub-plays-left";
 const progressKey = "gamehub-progress-v1";
 const sources = ["shared/coins.js", "gamehub/game-launch.js"].map(file => ({
     filename: file,
-    code: fs.readFileSync(path.join(__dirname, "..", file), "utf8")
+    code: fs.readFileSync(path.join(root, file), "utf8")
 }));
 
 function setup({ initial = {}, blockedKey } = {}) {

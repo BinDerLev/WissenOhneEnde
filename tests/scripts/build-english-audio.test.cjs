@@ -12,7 +12,7 @@ function fixture(callback) {
   const app = path.join(root, "Lern-App");
   fs.mkdirSync(scripts);
   fs.mkdirSync(path.join(app, "audio", "english"), { recursive: true });
-  fs.copyFileSync(path.resolve(__dirname, "../build-english-audio.cjs"), path.join(scripts, "build-english-audio.cjs"));
+  fs.copyFileSync(path.resolve(__dirname, "../../scripts/build-english-audio.cjs"), path.join(scripts, "build-english-audio.cjs"));
   fs.writeFileSync(path.join(app, "english.js"), "");
   fs.writeFileSync(path.join(app, "english-speech.js"), 'function collectEnglishAudioTexts() { return ["Hello!"]; }');
   const old = "audio/english/111111111111111111111111.mp3";

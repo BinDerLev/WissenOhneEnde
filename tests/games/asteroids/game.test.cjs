@@ -56,7 +56,7 @@ function loadGame() {
         alert() { assert.fail('Blocking alert must never be shown'); }
     };
     const context = vm.createContext(sandbox);
-    vm.runInContext(fs.readFileSync(`${__dirname}/../script.js`, 'utf8'), context);
+    vm.runInContext(fs.readFileSync(`${__dirname}/../../../games/asteroids/script.js`, 'utf8'), context);
     return {
         run: code => vm.runInContext(code, context),
         at: time => { now = time; },

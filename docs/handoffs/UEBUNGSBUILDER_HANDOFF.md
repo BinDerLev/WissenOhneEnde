@@ -36,7 +36,7 @@ Bei weiteren relevanten Design- oder Verhaltensentscheidungen nachfragen. Der Nu
 - `Lern-App/custom-exercises.js` – aktive lokale Themen.
 - `Lern-App/topics.js` – Ergänzung für Anzeige und Generierung eigener Themen.
 - `Lern-App/index.html` – lädt den lokalen Katalog.
-- `Lern-App/custom-exercises.test.cjs` – einfacher Ladetest.
+- `tests/app/custom-exercises.test.cjs` – einfacher Ladetest.
 
 ## Start und Prüfung
 
@@ -51,7 +51,7 @@ Dann `http://127.0.0.1:4178/exercise-builder.html` öffnen. Die URL `http://127.
 Letzte erfolgreich ausgeführten Prüfungen:
 
 ```sh
-node --test Lern-App/custom-exercises.test.cjs
+node --test tests/app/custom-exercises.test.cjs
 node --check tools/exercise-builder.js
 node --check tools/exercise-builder-server.cjs
 ```

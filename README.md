@@ -58,7 +58,7 @@ node scripts/regenerate-english-audio.cjs audio-reviews.json --dry-run
 node scripts/regenerate-english-audio.cjs audio-reviews.json
 ```
 
-Die lokale Kokoro-Installation und Modelle aus `Lern-App/ENGLISCH_NRW.md` werden
+Die lokale Kokoro-Installation und Modelle aus `docs/lern-app/ENGLISCH_NRW.md` werden
 benötigt. Der temporäre Stimmenpool enthält Emma (britisches Englisch) und Heart
 (amerikanisches Englisch). Standardmäßig wird jeweils die andere Stimme gewählt;
 `--same-voice` erzeugt mit derselben Stimme erneut. Jede Erzeugung erhält eine neue
