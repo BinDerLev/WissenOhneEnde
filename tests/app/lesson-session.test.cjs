@@ -64,3 +64,16 @@ test("leaving before playback ends cancels a pending completion", () => {
   assert.equal(session.next(lesson, noWarmup), null);
   assert.equal(Boolean(lesson.finished), false);
 });
+
+test("shared answer matching accepts the same normalized answers as lesson submissions", () => {
+  const german = { answer: "Ein rotes Haus" };
+  assert.deepEqual(session.matchesAnswer(german, " ein   rotes Haus ", normalize), { valid: true, correct: true });
+  assert.deepEqual(session.matchesAnswer(german, "Ein blaues Haus", normalize), { valid: true, correct: false });
+
+  const english = { answer: "Don't stop." };
+  assert.deepEqual(session.matchesAnswer(english, "  DON’T   STOP! ", session.normalizeEnglishAnswer), { valid: true, correct: true });
+
+  const math = { answer: 0.75 };
+  assert.deepEqual(session.matchesAnswer(math, "3/4", normalize), { valid: true, correct: true });
+  assert.deepEqual(session.matchesAnswer(math, "not a number", normalize), { valid: false, correct: false });
+});

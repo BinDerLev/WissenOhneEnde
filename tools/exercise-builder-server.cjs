@@ -35,9 +35,9 @@ function readJson(req) {
   });
 }
 
-function readCatalog() {
+function readCatalog(file = catalogFile) {
   try {
-    const text = fs.readFileSync(catalogFile, 'utf8');
+    const text = fs.readFileSync(file, 'utf8');
     const match = text.match(/var lernlaborCustomExercises\s*=\s*(\{.*?\});/s);
     if (!match) throw Error('Katalogformat ungültig');
     const catalog = JSON.parse(match[1]);
@@ -49,10 +49,10 @@ function readCatalog() {
   }
 }
 
-function writeCatalog(catalog) {
-  const pending = `${catalogFile}.pending`;
+function writeCatalog(catalog, file = catalogFile) {
+  const pending = `${file}.pending`;
   fs.writeFileSync(pending, `// Lokal erstellte Übungen. Diese Datei wird vom Übungs-Builder verwaltet.\nvar lernlaborCustomExercises = ${JSON.stringify(catalog, null, 2)};\n`);
-  fs.renameSync(pending, catalogFile);
+  fs.renameSync(pending, file);
 }
 
 function validate(catalog) {
@@ -90,23 +90,25 @@ function serveFile(res, file, type) {
   }
 }
 
-function createServer() {
+function createServer({ catalogPath = catalogFile, serverPort = port } = {}) {
   return http.createServer(async (req, res) => {
     const hostHeader = req.headers.host || '';
     if (!['127.0.0.1', 'localhost'].includes(hostHeader.split(':')[0])) return send(res, 403, { error: 'Nur lokal erlaubt' });
     const origin = req.headers.origin;
-    if (origin && ![`http://127.0.0.1:${port}`, `http://localhost:${port}`].includes(origin)) return send(res, 403, { error: 'Cross-origin verweigert' });
+    if (origin && ![`http://127.0.0.1:${serverPort}`, `http://localhost:${serverPort}`].includes(origin)) return send(res, 403, { error: 'Cross-origin verweigert' });
 
     const url = new URL(req.url, `http://${hostHeader}`);
     try {
       if (url.pathname === '/' || url.pathname === '/exercise-builder.html') return serveFile(res, path.join(__dirname, 'exercise-builder.html'), 'text/html; charset=utf-8');
       if (url.pathname === '/exercise-builder.css') return serveFile(res, path.join(__dirname, 'exercise-builder.css'), 'text/css; charset=utf-8');
       if (url.pathname === '/exercise-builder.js') return serveFile(res, path.join(__dirname, 'exercise-builder.js'), 'text/javascript; charset=utf-8');
-      if (url.pathname === '/api/exercises' && req.method === 'GET') return send(res, 200, readCatalog());
+      if (url.pathname === '/exercise-builder-model.js') return serveFile(res, path.join(__dirname, 'exercise-builder-model.js'), 'text/javascript; charset=utf-8');
+      if (url.pathname === '/lesson-session.js') return serveFile(res, path.join(app, 'lesson-session.js'), 'text/javascript; charset=utf-8');
+      if (url.pathname === '/api/exercises' && req.method === 'GET') return send(res, 200, readCatalog(catalogPath));
       if (url.pathname === '/api/exercises' && req.method === 'PUT') {
         const catalog = await readJson(req);
         validate(catalog);
-        writeCatalog(catalog);
+        writeCatalog(catalog, catalogPath);
         return send(res, 200, catalog);
       }
       return send(res, 404, { error: 'Not found' });

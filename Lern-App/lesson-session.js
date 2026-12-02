@@ -42,22 +42,35 @@
     return /^-?\d+(?:\.\d+)?$/.test(normalized) ? Number(normalized) : Number.NaN;
   }
 
-  function submit(lesson, raw, normalizeText) {
-    const question = questionForAttempt(lesson);
-    if (!question) return null;
-    const { position, firstAttempts, submissions } = lesson;
-    submissions[position] = raw;
+  function normalizeEnglishAnswer(value) {
+    return value.normalize("NFC").trim().replace(/[’‘]/g, "'").replace(/\s+/g, " ").replace(/[.!?]+$/, "").toLocaleLowerCase("en-GB");
+  }
+
+  function matchesAnswer(question, raw, normalizeText) {
     const numeric = typeof question.answer === "number";
     const answer = numeric ? parseNumber(raw) : raw.trim().replace(/\s+/g, " ");
-    if (!raw.trim() || (numeric && !Number.isFinite(answer))) return { valid: false };
+    if (!raw.trim() || (numeric && !Number.isFinite(answer))) return { valid: false, correct: false };
 
     const normalize = value => typeof value === "string" && !question.caseSensitive
       ? normalizeText(value)
       : value;
     const expected = Array.isArray(question.answer) ? question.answer : [question.answer];
-    const correct = numeric
-      ? Math.abs(answer - question.answer) < (question.numericTolerance ?? 0.011)
-      : expected.map(normalize).includes(normalize(answer));
+    return {
+      valid: true,
+      correct: numeric
+        ? Math.abs(answer - question.answer) < (question.numericTolerance ?? 0.011)
+        : expected.map(normalize).includes(normalize(answer))
+    };
+  }
+
+  function submit(lesson, raw, normalizeText) {
+    const question = questionForAttempt(lesson);
+    if (!question) return null;
+    const { position, firstAttempts, submissions } = lesson;
+    submissions[position] = raw;
+    const result = matchesAnswer(question, raw, normalizeText);
+    if (!result.valid) return { valid: false };
+    const { correct } = result;
     const firstAttempt = firstAttempts[position] === null;
     if (firstAttempt) {
       firstAttempts[position] = correct;
@@ -114,5 +127,5 @@
     return next(lesson, chooseWarmup);
   }
 
-  global.LernLessonSession = { create, isOpen, begin, leave, questionForAttempt, submit, reveal, switchProfile, next, effectFinished };
+  global.LernLessonSession = { create, isOpen, begin, leave, questionForAttempt, matchesAnswer, normalizeEnglishAnswer, submit, reveal, switchProfile, next, effectFinished };
 })(globalThis);

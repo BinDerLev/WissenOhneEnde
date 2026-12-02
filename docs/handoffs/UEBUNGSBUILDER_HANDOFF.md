@@ -21,22 +21,30 @@ Bei weiteren relevanten Design- oder Verhaltensentscheidungen nachfragen. Der Nu
 - Dunkles, ruhiges Layout und responsive Grundanpassung.
 - Speichern und Löschen ändern den UI-Katalog erst nach erfolgreicher Serverantwort.
 - Server-Routing und Katalogvalidierung sind bereinigt; Multiple-Choice muss die richtige Antwort enthalten.
+- Unvollständige Aufgaben werden beim Speichern, Exportieren und in der Vorschau mit Aufgabenposition gemeldet statt stillschweigend entfernt.
+- Ungespeicherte Formulare werden beim Wechseln, Importieren und Verlassen geschützt; ein Export enthält gültige Änderungen aus dem offenen Formular.
+- Vorschau und Lern-App verwenden dieselbe Antwortvergleichslogik, einschließlich Zahlen/Toleranz sowie Englisch-Normalisierung.
+- Der Builder hat automatisierte Tests für Entwurfsvalidierung, Antwortvergleich und API-CRUD/Import.
 - Der Builder ist nicht in der normalen App verlinkt.
 
 ## Wichtiger Datenhinweis
 
-`Lern-App/custom-exercises.js` enthält derzeit das gespeicherte Thema **„Nomen“**, Deutsch, Klasse 1, mit einer Aufgabe „1+1“. Dieses Thema wurde über die Builder-API gespeichert. Es ist nicht leer und darf nicht als Test-/Platzhalterdaten gelöscht oder überschrieben werden, ohne den Nutzer vorher zu fragen. Das lokale Builder-Server-API war beim letzten Check nicht erreichbar; die Datei bleibt erhalten.
+`Lern-App/custom-exercises.js` enthält ein vom Nutzer gepflegtes Thema **„Nomen“**, Deutsch, Klasse 1. Es ist nicht leer und darf nicht als Test-/Platzhalterdaten gelöscht oder überschrieben werden, ohne den Nutzer vorher zu fragen.
 
 ## Relevante Dateien
 
 - `tools/exercise-builder.html` – Builder-Oberfläche.
 - `tools/exercise-builder.css` – Builder-Stile.
 - `tools/exercise-builder.js` – Editieren, Speichern, Vorschau, Import/Export.
+- `tools/exercise-builder-model.js` – Prüfung des offenen Entwurfs.
 - `tools/exercise-builder-server.cjs` – lokaler HTTP-Server, Validierung und Schreiben des Katalogs.
+- `Lern-App/lesson-session.js` – gemeinsame Antwortvergleichslogik für Lern-App und Vorschau.
 - `Lern-App/custom-exercises.js` – aktive lokale Themen.
 - `Lern-App/topics.js` – Ergänzung für Anzeige und Generierung eigener Themen.
 - `Lern-App/index.html` – lädt den lokalen Katalog.
 - `tests/app/custom-exercises.test.cjs` – einfacher Ladetest.
+- `tests/app/exercise-builder.test.cjs` und `tests/app/exercise-builder-model.test.cjs` – Builder-API und Entwurfsvalidierung.
+- `tests/app/lesson-session.test.cjs` – Antwortvergleich und Lernablauf.
 
 ## Start und Prüfung
 
@@ -51,7 +59,7 @@ Dann `http://127.0.0.1:4178/exercise-builder.html` öffnen. Die URL `http://127.
 Letzte erfolgreich ausgeführten Prüfungen:
 
 ```sh
-node --test tests/app/custom-exercises.test.cjs
+node --test tests/app/custom-exercises.test.cjs tests/app/exercise-builder.test.cjs tests/app/exercise-builder-model.test.cjs tests/app/lesson-session.test.cjs
 node --check tools/exercise-builder.js
 node --check tools/exercise-builder-server.cjs
 ```
@@ -60,9 +68,8 @@ Es gab außerdem einen manuellen Browsercheck: Eine Übung ließ sich speichern 
 
 ## Noch offene Prüfung / mögliche Nacharbeit
 
-- Import und Export sind weiterhin nicht als vollständiger Browser-End-to-End-Test automatisiert; Validität und Serverablehnung werden inzwischen gezielt getestet.
-- Der Katalogtest prüft weiterhin nicht das vollständige Zusammenspiel aus Builder, API und Lern-App.
+- Import/Export-Dateidialoge und Bestätigungsdialoge sind nicht als vollständiger Browser-End-to-End-Test automatisiert; API-Import, CRUD und Entwurfsvalidierung sind abgedeckt.
+- Die Editor-Interaktionen rund um ungespeicherte Änderungen sind zusätzlich manuell im Browser zu prüfen, falls der Builder-Workflow erweitert wird.
 - Die Import-Validierung im Browser und die Server-Validierung sind doppelt implementiert und können sich bei zukünftigen Regeländerungen auseinanderentwickeln.
-- Die Vorschau zeigt Aufgaben/Antwortoptionen, aber noch keine simulierte Antwortauswertung oder Audio-Wiedergabe.
-- Beim nächsten Arbeitsschritt können Export-/Import-End-to-End-Prüfungen sowie eine Vorschau mit Antwortauswertung ergänzt werden.
+- Die Vorschau prüft Antworten ohne Punktevergabe oder Fortschrittsspeicherung; Audiowiedergabe ist dort weiterhin nicht simuliert.
 - Der Git-Worktree war bereits vor dieser Übergabe teilweise geändert. Insbesondere `Lern-App/style.css` enthielt bei der ersten Orientierung schon eine uncommittete responsive Toolbar-Anpassung. Nicht pauschal zurücksetzen.

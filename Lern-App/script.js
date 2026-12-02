@@ -6,7 +6,7 @@ function currentTopics() {
 }
 
 function normalizeEnglishAnswer(value) {
-  return value.normalize("NFC").trim().replace(/[’‘]/g, "'").replace(/\s+/g, " ").replace(/[.!?]+$/, "").toLocaleLowerCase("en-GB");
+  return LernLessonSession.normalizeEnglishAnswer(value);
 }
 
 const icons = {

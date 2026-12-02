@@ -1,28 +1,36 @@
-let catalog={version:1,topics:[]},selected=null,previewQuestionIndex=0;
+let catalog={version:1,topics:[]},selected=null,previewQuestionIndex=0,cleanSnapshot='',editorRevision=0;
 const previewAttempts=new Map();
 const $=id=>document.getElementById(id);
 async function load(){const r=await fetch('/api/exercises');if(!r.ok)throw Error('Katalog konnte nicht geladen werden');catalog=await r.json();renderTopics();}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function renderTopics(){const el=$('topic-list');el.innerHTML=catalog.topics.map((t,i)=>`<button class="topic-item ${selected===i?'active':''}" data-index="${i}" type="button"><strong>${esc(t.title)}</strong><br><small>${esc(t.subject)} · Klasse ${t.grade} · ${t.questions.length} Aufgaben</small></button>`).join('')||'<p>Noch keine Themen.</p>';el.querySelectorAll('[data-index]').forEach(b=>b.onclick=()=>edit(+b.dataset.index));}
+function renderTopics(){const el=$('topic-list');el.innerHTML=catalog.topics.map((t,i)=>`<button class="topic-item ${selected===i?'active':''}" data-index="${i}" type="button"><strong>${esc(t.title)}</strong><br><small>${esc(t.subject)} · Klasse ${t.grade} · ${t.questions.length} Aufgaben</small></button>`).join('')||'<p>Noch keine Themen.</p>';el.querySelectorAll('[data-index]').forEach(b=>b.onclick=()=>{if(confirmDiscardChanges())edit(+b.dataset.index)});}
 function blankQuestion(){return {text:'',answer:'',options:[],hint:'',solution:'',modelText:''}}
-function newTopic(){selected=null;$('editor-title').textContent='Neues Thema';$('subject').value='english';$('grade').value='3';$('title').value='';$('description').value='';$('explanation').value='';$('questions').innerHTML='';$('delete-topic').hidden=true;renderTopics();addQuestion(blankQuestion())}
-function edit(i){selected=i;const t=catalog.topics[i];$('editor-title').textContent='Thema bearbeiten';$('subject').value=t.subject;$('grade').value=String(t.grade);$('title').value=t.title;$('description').value=t.description||'';$('explanation').value=t.explanation||'';$('delete-topic').hidden=false;$('questions').innerHTML='';(t.questions||[]).forEach(addQuestion);renderTopics()}
+function formSnapshot(){return JSON.stringify({subject:$('subject').value,grade:$('grade').value,title:$('title').value,description:$('description').value,explanation:$('explanation').value,questions:[...$('questions').children].map(el=>Object.fromEntries(['text','kind','answer','options','hint','solution','modelText'].map(name=>[name,el.querySelector(`[name="${name}"]`).value])))})}
+function markClean(){cleanSnapshot=formSnapshot()}
+function hasUnsavedChanges(){return formSnapshot()!==cleanSnapshot}
+function confirmDiscardChanges(){return !hasUnsavedChanges()||confirm('Du hast ungespeicherte Änderungen. Wirklich verwerfen?')}
+function newTopic(checkChanges=true){if(checkChanges&&!confirmDiscardChanges())return;editorRevision+=1;selected=null;$('editor-title').textContent='Neues Thema';$('subject').value='english';$('grade').value='3';$('title').value='';$('description').value='';$('explanation').value='';$('questions').innerHTML='';$('delete-topic').hidden=true;renderTopics();addQuestion(blankQuestion());markClean()}
+function edit(i){editorRevision+=1;selected=i;const t=catalog.topics[i];$('editor-title').textContent='Thema bearbeiten';$('subject').value=t.subject;$('grade').value=String(t.grade);$('title').value=t.title;$('description').value=t.description||'';$('explanation').value=t.explanation||'';$('delete-topic').hidden=false;$('questions').innerHTML='';(t.questions||[]).forEach(addQuestion);renderTopics();markClean()}
 function addQuestion(q=blankQuestion()){const i=$('questions').children.length;const choice=q.options?.length>0;const el=document.createElement('div');el.className='question-card';el.innerHTML=`<div class="question-card-header"><strong>Aufgabe ${i+1}</strong><button type="button" data-remove>Entfernen</button></div><div class="question-card-grid"><label class="full">Frage oder Aufgabe<input name="text" maxlength="600" value="${esc(q.text)}"></label><label>Antworttyp<select name="kind"><option value="choice" ${choice?'selected':''}>Multiple Choice</option><option value="free" ${!choice?'selected':''}>Freie Eingabe</option></select></label><label>Richtige Antwort<input name="answer" value="${esc(q.answer)}"></label><label class="full choices-label">Antwortoptionen – eine pro Zeile<textarea name="options" rows="4">${esc((q.options||[]).join('\n'))}</textarea></label><label>Tipp<input name="hint" maxlength="600" value="${esc(q.hint||'')}"></label><label>Lösung oder Muster<input name="solution" maxlength="600" value="${esc(q.solution||'')}"></label><label class="full">Englischer Vorlese-/Modelltext (optional)<input name="modelText" maxlength="2000" value="${esc(q.modelText||'')}"></label></div>`;$('questions').append(el);el.querySelector('[data-remove]').onclick=()=>{el.remove();renumber()};el.querySelector('[name=kind]').onchange=e=>syncChoice(el,e.target.value);syncChoice(el,choice?'choice':'free')}
 function renumber(){[...$('questions').children].forEach((el,i)=>el.querySelector('.question-card-header strong').textContent=`Aufgabe ${i+1}`)}
 function syncChoice(el,kind){el.querySelector('.choices-label').hidden=kind==='free'}
-function collect(){const subject=$('subject').value,grade=Number($('grade').value);const id=`custom:${subject}:${grade}:${(selected!==null?catalog.topics[selected].id.split(':').pop():Date.now().toString(36))}`;const questions=[...$('questions').children].map(el=>{const v=n=>el.querySelector(`[name="${n}"]`).value.trim();const kind=v('kind');const options=v('options').split('\n').map(s=>s.trim()).filter(Boolean);const answer=subject==='math'&&/^[-+]?\d+(?:[,.]\d+)?$/.test(v('answer'))?Number(v('answer').replace(',','.')):v('answer');const choiceOptions=kind==='choice'?[...new Set([String(answer),...options])]:undefined;return {text:v('text'),answer,options:choiceOptions,hint:v('hint'),solution:v('solution'),modelText:v('modelText')||undefined}}).filter(q=>q.text&&String(q.answer));return {id,title:$('title').value.trim(),subject,grade,skill:'custom',icon:'✎',description:$('description').value.trim(),explanation:$('explanation').value.trim(),difficulty:'medium',questions}}
-async function save(){const topic=collect();if(!topic.title)return show('Bitte einen Thementitel eingeben.');if(!topic.explanation)return show('Bitte eine Erklärung eingeben.');if(!topic.questions.length)return show('Bitte mindestens eine Aufgabe mit Frage und Antwort eingeben.');const subjectError=subjectSafe(topic);if(subjectError)return show(subjectError);const nextCatalog={...catalog,topics:catalog.topics.map(t=>({...t}))};if(selected===null)nextCatalog.topics.push(topic);else nextCatalog.topics[selected]=topic;const r=await fetch('/api/exercises',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(nextCatalog)});if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.error||'Speichern fehlgeschlagen')}catalog=await r.json();selected=catalog.topics.findIndex(t=>t.id===topic.id);renderTopics();edit(selected);show('Gespeichert. Die App wird beim nächsten Laden aktualisiert.')}function renderPreviewQuestion(topic){
+function collect(){const subject=$('subject').value,grade=Number($('grade').value);const id=`custom:${subject}:${grade}:${(selected!==null?catalog.topics[selected].id.split(':').pop():Date.now().toString(36))}`;const questions=[...$('questions').children].map(el=>{const v=n=>el.querySelector(`[name="${n}"]`).value.trim();const kind=v('kind');const options=v('options').split('\n').map(s=>s.trim()).filter(Boolean);const rawAnswer=v('answer');const answer=subject==='math'&&/^[-+]?\d+(?:[,.]\d+)?$/.test(rawAnswer)?Number(rawAnswer.replace(',','.')):rawAnswer;const choiceOptions=kind==='choice'?[...new Set([String(answer),...options])]:undefined;return {text:v('text'),answer,options:choiceOptions,hint:v('hint'),solution:v('solution'),modelText:v('modelText')||undefined}});return {id,title:$('title').value.trim(),subject,grade,skill:'custom',icon:'✎',description:$('description').value.trim(),explanation:$('explanation').value.trim(),difficulty:'medium',questions}}
+function showTopicError(error){show(error.message);if(error.field){const question=$('questions').children[error.questionIndex];(question?question.querySelector(`[name="${error.field}"]`):$(`${error.field}`))?.focus()}}
+async function save(){const topic=collect();const error=LernLaborExerciseBuilder.validateTopic(topic);if(error)return showTopicError(error);const nextCatalog={...catalog,topics:catalog.topics.map(t=>({...t}))};if(selected===null)nextCatalog.topics.push(topic);else nextCatalog.topics[selected]=topic;const submittedSnapshot=formSnapshot(),submittedRevision=editorRevision;const r=await fetch('/api/exercises',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(nextCatalog)});if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.error||'Speichern fehlgeschlagen')}catalog=await r.json();const savedIndex=catalog.topics.findIndex(t=>t.id===topic.id);if(editorRevision===submittedRevision){selected=savedIndex;renderTopics();if(formSnapshot()===submittedSnapshot){edit(selected);show('Gespeichert. Die App wird beim nächsten Laden aktualisiert.')}else{cleanSnapshot=submittedSnapshot;show('Der Stand wurde gespeichert. Weitere Änderungen während des Speicherns sind noch ungespeichert.')}}else{renderTopics();show('Thema gespeichert. Deine aktuelle Ansicht wurde nicht verändert.')}}
+function renderPreviewQuestion(topic){
   const preview=$('preview');
   const question=topic.questions[previewQuestionIndex];
   const questionCount=topic.questions.length;
   const attempt=previewAttempts.get(previewQuestionIndex)||{correct:false,message:'',lastAnswer:''};
   const options=question.options?.length
     ? `<div class="options-list" role="group" aria-label="Wähle deine Antwort">${question.options.map((option,index)=>{const choice=String(option),isCorrect=choice===String(question.answer),isMistake=!attempt.correct&&choice===attempt.lastAnswer;return `<button class="option-button${attempt.correct&&isCorrect?' is-correct':''}${isMistake?' is-mistake':''}" type="button" data-answer="${esc(choice)}" ${attempt.correct?'disabled':''}><span class="option-letter" aria-hidden="true">${String.fromCharCode(65+index)}</span><span class="option-text">${esc(choice)}</span><span class="option-status" aria-hidden="true">${attempt.correct&&isCorrect?'✓':isMistake?'↻':'→'}</span></button>`}).join('')}</div>`
-    : `<form class="answer-form"><label class="sr-only" for="preview-answer">Deine Antwort</label><input class="answer-input" id="preview-answer" type="text" placeholder="Deine Antwort" required ${attempt.correct?'disabled':''}><button class="primary-button" type="submit" ${attempt.correct?'disabled':''}>Prüfen</button></form>`;
+    : `<form class="answer-form"><label class="sr-only" for="preview-answer">Deine Antwort</label><input class="answer-input" id="preview-answer" type="text" inputmode="${topic.subject==='math'?'decimal':'text'}" placeholder="Deine Antwort" required ${attempt.correct?'disabled':''}><button class="primary-button" type="submit" ${attempt.correct?'disabled':''}>Prüfen</button></form>`;
   preview.innerHTML=`<div class="preview-toolbar"><p>${esc(topic.title)}</p><div class="preview-progress-wrap"><span>Aufgabe ${previewQuestionIndex+1} von ${questionCount}</span><div class="preview-progress" aria-hidden="true">${topic.questions.map((_,index)=>`<span class="${index===previewQuestionIndex?'active':''}"></span>`).join('')}</div></div></div><article class="exercise-card"><div class="exercise-prompt"><h2 class="question">${esc(question.text)}</h2>${question.modelText?'<div class="english-audio"><button class="secondary-button" type="button" disabled>▶ Anhören und nachsprechen</button><p class="section-copy">Deine Aussprache wird nicht automatisch bewertet.</p></div>':''}</div><div class="exercise-answer"><h2 class="answer-title">${question.options?.length?'Wähle deine Antwort':'Gib deine Antwort ein'}</h2>${options}<p class="feedback${attempt.correct?' correct':attempt.message?' incorrect':''}" role="status">${esc(attempt.message)}</p></div></article><div class="exercise-actions">${question.hint?'<button class="hint-button" type="button" data-hint-toggle>Tipp anzeigen</button>':''}<div class="preview-navigation"><button class="preview-step" type="button" data-step="-1" ${previewQuestionIndex===0?'disabled':''}>← Vorherige</button><button class="preview-step" type="button" data-step="1" ${previewQuestionIndex===questionCount-1?'disabled':''}>Nächste →</button></div>${question.hint?`<p class="preview-hint" hidden>${esc(question.hint)}</p>`:''}</div>`;
   const submitAnswer=answer=>{
-    const normalize=value=>String(value).trim().toLocaleLowerCase('de-DE');
-    const correct=normalize(answer)===normalize(question.answer);
+    const normalize=topic.subject==='english'?LernLessonSession.normalizeEnglishAnswer:value=>String(value).toLocaleLowerCase('de-DE');
+    const result=LernLessonSession.matchesAnswer(question,String(answer),normalize);
+    if(!result.valid)return;
+    const {correct}=result;
     const message=correct?'Richtig!':question.options?.length?'Noch nicht ganz. Versuch es noch einmal.':'Noch nicht ganz. Prüfe deine Antwort und versuche es erneut.';
     previewAttempts.set(previewQuestionIndex,{correct,message,lastAnswer:correct?'':String(answer)});
     renderPreviewQuestion(topic);
@@ -46,7 +54,8 @@ async function save(){const topic=collect();if(!topic.title)return show('Bitte e
 }
 function previewTopic(){
   const topic=collect();
-  if(!topic.title||!topic.explanation||!topic.questions.length){show('Für eine Vorschau fehlen Thementitel, Erklärung oder Aufgaben.');return}
+  const error=LernLaborExerciseBuilder.validateTopic(topic);
+  if(error)return showTopicError(error);
   const preview=$('preview');
   preview.hidden=false;
   previewQuestionIndex=Math.min(previewQuestionIndex,topic.questions.length-1);
@@ -55,10 +64,17 @@ function previewTopic(){
   renderPreviewQuestion(topic);
   show('Vorschau aktualisiert.');
 }
-function subjectSafe(topic){if(topic.subject==='math'&&topic.questions.some(q=>typeof q.answer!=='number'||!Number.isFinite(q.answer)))return 'Mathe-Aufgaben benötigen eine gültige Zahl als Antwort.';if(topic.questions.some(q=>q.options!==undefined&&q.options.length<2))return 'Multiple-Choice-Aufgaben brauchen mindestens zwei Antwortoptionen.';return ''}
 function show(text){$('message').textContent=text}
 function exportCatalog(){
-  const blob=new Blob([JSON.stringify(catalog,null,2)+'\n'],{type:'application/json'});
+  let exportCatalog=catalog;
+  if(hasUnsavedChanges()){
+    const topic=collect();
+    const error=LernLaborExerciseBuilder.validateTopic(topic);
+    if(error)return showTopicError(error);
+    exportCatalog={...catalog,topics:catalog.topics.map((saved,index)=>index===selected?topic:saved)};
+    if(selected===null)exportCatalog.topics.push(topic);
+  }
+  const blob=new Blob([JSON.stringify(exportCatalog,null,2)+'\n'],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const link=document.createElement('a');
   link.href=url;
@@ -67,7 +83,7 @@ function exportCatalog(){
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
-  show(`${catalog.topics.length} Themen als JSON exportiert.`);
+  show(`${exportCatalog.topics.length} Themen als JSON exportiert${hasUnsavedChanges()?' (einschließlich ungespeicherter Änderungen)':''}.`);
 }
 function validateImportedCatalog(imported){
   if(imported?.version!==1||!Array.isArray(imported.topics)) throw Error('Die Datei ist kein gültiger LernLabor-Übungskatalog.');
@@ -89,14 +105,16 @@ async function importCatalog(file){
   let imported;
   try{imported=JSON.parse(await file.text())}catch{show('Die Datei enthält kein gültiges JSON.');return}
   try{validateImportedCatalog(imported)}catch(error){show(error.message);return}
-  if(!confirm('Sollen alle vorhandenen Themen durch die importierte Datei ersetzt werden?'))return;
+  const discardNotice=hasUnsavedChanges()?' Ungespeicherte Änderungen werden ebenfalls verworfen.':'';
+  if(!confirm(`Sollen alle vorhandenen Themen durch die importierte Datei ersetzt werden?${discardNotice}`))return;
   const response=await fetch('/api/exercises',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(imported)});
   if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'Import fehlgeschlagen')}
-  catalog=await response.json();selected=null;renderTopics();newTopic();show(`${catalog.topics.length} Themen importiert und gespeichert.`);
+  catalog=await response.json();selected=null;renderTopics();newTopic(false);show(`${catalog.topics.length} Themen importiert und gespeichert.`);
 }
 $('preview-topic').onclick=previewTopic;
 $('export-catalog').onclick=exportCatalog;
 $('import-catalog').onclick=()=>$('import-file').click();
-$('import-file').onchange=event=>importCatalog(event.target.files[0]).catch(error=>show(error.message));
-$('new-topic').onclick=newTopic;$('add-question').onclick=()=>addQuestion();$('save-topic').onclick=()=>save().catch(e=>show(e.message));$('delete-topic').onclick=()=>{if(selected!==null&&confirm('Dieses Thema wirklich löschen?')){const nextCatalog={...catalog,topics:catalog.topics.filter((_,index)=>index!==selected)};fetch('/api/exercises',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(nextCatalog)}).then(r=>r.ok?r.json():r.json().catch(()=>({})).then(d=>Promise.reject(Error(d.error||'Löschen fehlgeschlagen')))).then(data=>{catalog=data;newTopic();show('Thema gelöscht.')}).catch(e=>show(e.message))}};
-load().then(()=>newTopic()).catch(e=>show(e.message));
+$('new-topic').onclick=()=>newTopic();$('add-question').onclick=()=>addQuestion();$('save-topic').onclick=()=>save().catch(e=>show(e.message));$('delete-topic').onclick=()=>{const discardNotice=hasUnsavedChanges()?' Ungespeicherte Änderungen werden ebenfalls verworfen.':'';if(selected!==null&&confirm(`Dieses Thema wirklich löschen?${discardNotice}`)){const nextCatalog={...catalog,topics:catalog.topics.filter((_,index)=>index!==selected)};fetch('/api/exercises',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(nextCatalog)}).then(r=>r.ok?r.json():r.json().catch(()=>({})).then(d=>Promise.reject(Error(d.error||'Löschen fehlgeschlagen')))).then(data=>{catalog=data;newTopic(false);show('Thema gelöscht.')}).catch(e=>show(e.message))}};
+window.addEventListener('beforeunload',event=>{if(hasUnsavedChanges()){event.preventDefault();event.returnValue=''}});
+$('import-file').addEventListener('change',event=>{const file=event.target.files[0];importCatalog(file).catch(error=>show(error.message)).finally(()=>{event.target.value=''})});
+load().then(()=>newTopic(false)).catch(e=>show(e.message));
