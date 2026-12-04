@@ -1,7 +1,9 @@
 let catalog={version:1,topics:[]},selected=null,previewQuestionIndex=0,cleanSnapshot='',editorRevision=0,unsavedCopy=false;
 const previewAttempts=new Map();
 const $=id=>document.getElementById(id);
-function apiUrl(path){const base=location.port==='4178'?'':`${location.protocol}//127.0.0.1:4178`;return `${base}${path}`}
+const builderOrigin='http://127.0.0.1:4178';
+function apiUrl(path){return `${location.port==='63342'?builderOrigin:''}${path}`}
+function failureMessage(error){return error instanceof TypeError?`Der Builder-Server ist nicht erreichbar. Starte ihn mit „node tools/exercise-builder-server.cjs“ und öffne ${builderOrigin}/exercise-builder.html.`:(error.message||'Unbekannter Fehler')}
 async function load(){const r=await fetch(apiUrl('/api/exercises'));if(!r.ok)throw Error('Katalog konnte nicht geladen werden');catalog=await r.json();renderTopics();}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function renderTopics(){const el=$('topic-list');el.innerHTML=catalog.topics.map((t,i)=>`<button class="topic-item ${selected===i?'active':''}" data-index="${i}" type="button"><strong>${esc(t.title)}</strong><br><small>${esc(t.subject)} · Klasse ${t.grade} · ${t.questions.length} Aufgaben</small></button>`).join('')||'<p>Noch keine Themen.</p>';el.querySelectorAll('[data-index]').forEach(b=>b.onclick=()=>{if(confirmDiscardChanges())edit(+b.dataset.index)});}
@@ -136,7 +138,7 @@ $('editor').addEventListener('change',event=>{if(!event.target.closest('#preview
 $('duplicate-topic').onclick=duplicateTopic;
 $('export-catalog').onclick=exportCatalog;
 $('import-catalog').onclick=()=>$('import-file').click();
-$('new-topic').onclick=()=>newTopic();$('add-question').onclick=()=>addQuestion();$('save-topic').onclick=()=>save().catch(e=>show(e.message));$('delete-topic').onclick=()=>{const discardNotice=hasUnsavedChanges()?' Ungespeicherte Änderungen werden ebenfalls verworfen.':'';if(selected!==null&&confirm(`Dieses Thema wirklich löschen?${discardNotice}`)){const nextCatalog={...catalog,topics:catalog.topics.filter((_,index)=>index!==selected)};fetch(apiUrl('/api/exercises'),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(nextCatalog)}).then(r=>r.ok?r.json():r.json().catch(()=>({})).then(d=>Promise.reject(Error(d.error||'Löschen fehlgeschlagen')))).then(data=>{catalog=data;newTopic(false);show('Thema gelöscht.')}).catch(e=>show(e.message))}};
+$('new-topic').onclick=()=>newTopic();$('add-question').onclick=()=>addQuestion();$('save-topic').onclick=()=>save().catch(error=>show(failureMessage(error)));$('delete-topic').onclick=()=>{const discardNotice=hasUnsavedChanges()?' Ungespeicherte Änderungen werden ebenfalls verworfen.':'';if(selected!==null&&confirm(`Dieses Thema wirklich löschen?${discardNotice}`)){const nextCatalog={...catalog,topics:catalog.topics.filter((_,index)=>index!==selected)};fetch(apiUrl('/api/exercises'),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(nextCatalog)}).then(r=>r.ok?r.json():r.json().catch(()=>({})).then(d=>Promise.reject(Error(d.error||'Löschen fehlgeschlagen')))).then(data=>{catalog=data;newTopic(false);show('Thema gelöscht.')}).catch(error=>show(failureMessage(error)))}};
 window.addEventListener('beforeunload',event=>{if(hasUnsavedChanges()){event.preventDefault();event.returnValue=''}});
-$('import-file').addEventListener('change',event=>{const file=event.target.files[0];importCatalog(file).catch(error=>show(error.message)).finally(()=>{event.target.value=''})});
-load().then(()=>newTopic(false)).catch(e=>show(e.message));
+$('import-file').addEventListener('change',event=>{const file=event.target.files[0];importCatalog(file).catch(error=>show(failureMessage(error))).finally(()=>{event.target.value=''})});
+load().then(()=>newTopic(false)).catch(error=>show(failureMessage(error)));

@@ -55,10 +55,13 @@ Bei weiteren relevanten Design- oder Verhaltensentscheidungen nachfragen. Der Nu
 Builder starten:
 
 ```sh
-node tools/exercise-builder-server.cjs
+./tools/start-exercise-builder.sh   # Linux und macOS
+tools\start-exercise-builder.cmd    # Windows
 ```
 
-Dann entweder `http://127.0.0.1:4178/exercise-builder.html` öffnen oder die HTML-Datei über WebStorms Projektserver auf Port 63342. Für den WebStorm-Weg muss der Node-Builder-Server zusätzlich laufen, weil er die Katalog-API bereitstellt. Die API-Adresse lautet `http://127.0.0.1:4178/api/exercises`.
+Beide Skripte starten `tools/exercise-builder-server.cjs` und reichen Argumente weiter; unter Windows funktioniert auch ein Doppelklick auf die `.cmd`. Der Server liefert die Oberfläche unter `http://127.0.0.1:4178/exercise-builder.html` aus, öffnet sie im Standardbrowser und nennt die Zieldatei `Lern-App/custom-exercises.js`, in die Speichern und Import schreiben. `--no-open` startet ohne Browser, `EXERCISE_BUILDER_PORT` wählt einen anderen Port. Läuft schon eine Instanz, beendet sich der zweite Start mit einem Hinweis auf die laufende Adresse statt mit einem Portfehler.
+
+Die Oberfläche muss über diese Serveradresse geladen werden. Der WebStorm-Projektserver auf Port 63342 bleibt als Vorschau möglich, braucht aber den laufenden Builder-Server auf Port 4178 samt CORS-Freigabe, weil die Daten-API dann cross-origin auf `http://127.0.0.1:4178/api/exercises` zugreift. Eine über `file://` geöffnete HTML-Datei kann den Katalog nicht schreiben und meldet das jetzt als „Builder-Server nicht erreichbar“.
 
 Letzte erfolgreich ausgeführten Prüfungen:
 

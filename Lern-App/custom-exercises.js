@@ -16,6 +16,10 @@ var lernlaborCustomExercises = {
         {
           "text": "Ist „einkaufen“ in diesem Satz ein Nomen? Wir wollen einkaufen.",
           "answer": "Nein",
+          "options": [
+            "Nein",
+            "ja"
+          ],
           "hint": "Nomen benennen zum Beispiel Menschen, Tiere, Pflanzen oder Dinge.",
           "solution": "Nein. „Einkaufen“ ist hier ein Verb und wird kleingeschrieben. Als Nomen würde man „das Einkaufen“ schreiben."
         },

@@ -2,6 +2,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
 const app = path.join(root, 'Lern-App');
@@ -138,9 +139,32 @@ function createServer({ catalogPath = catalogFile, serverPort = port } = {}) {
   });
 }
 
+function openInBrowser(url) {
+  const [command, args] = process.platform === 'darwin'
+    ? ['open', [url]]
+    : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
+  try {
+    spawn(command, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+  } catch {}
+}
+
 if (require.main === module) {
   const server = createServer();
-  server.listen(port, host, () => console.log(`Übungs-Builder: http://${host}:${port}/exercise-builder.html`));
+  server.on('error', error => {
+    if (error.code !== 'EADDRINUSE') throw error;
+    const alternative = process.platform === 'win32'
+      ? 'set EXERCISE_BUILDER_PORT=4199 && tools\\start-exercise-builder.cmd'
+      : 'EXERCISE_BUILDER_PORT=4199 ./tools/start-exercise-builder.sh';
+    console.error(`Port ${port} ist schon belegt. Läuft der Builder bereits? Öffne http://${host}:${port}/exercise-builder.html`);
+    console.error(`Sonst anderen Port wählen: ${alternative}`);
+    process.exit(1);
+  });
+  server.listen(port, host, () => {
+    const url = `http://${host}:${server.address().port}/exercise-builder.html`;
+    console.log(`Übungs-Builder: ${url}`);
+    console.log(`Schreibt Themen nach ${path.relative(root, catalogFile)}`);
+    if (!process.argv.includes('--no-open')) openInBrowser(url);
+  });
 }
 
 module.exports = { catalogFile, validate, readCatalog, writeCatalog, createServer };

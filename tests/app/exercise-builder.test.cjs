@@ -3,7 +3,34 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { spawn } = require('node:child_process');
 const { createServer } = require('../../tools/exercise-builder-server.cjs');
+
+function collectProcess(command, args, port) {
+  const child = spawn(command, args, {
+    env: { ...process.env, EXERCISE_BUILDER_PORT: String(port) },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  const output = { out: '', err: '' };
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', chunk => { output.out += chunk; });
+  child.stderr.on('data', chunk => { output.err += chunk; });
+  return { child, output };
+}
+
+function startCommand(args, port) {
+  return collectProcess(process.execPath, [path.resolve(__dirname, '../../tools/exercise-builder-server.cjs'), ...args], port);
+}
+
+async function waitFor(read, pattern) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const match = read().match(pattern);
+    if (match) return match;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw Error(`Nicht erschienen: ${pattern} in ${read()}`);
+}
 
 async function withBuilder(run) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lernlabor-builder-'));
@@ -103,4 +130,64 @@ test('builder uses relative assets for IDE previews and its local API for data',
   assert.match(html, /src="\.\/exercise-builder-model\.js"/);
   assert.match(html, /src="\.\/exercise-builder\.js"/);
   assert.match(script, /127\.0\.0\.1:4178/);
+});
+
+test('builder keeps served ports same-origin, falls back to 4178 for the IDE preview, and explains failed requests', () => {
+  const script = fs.readFileSync(path.resolve(__dirname, '../../tools/exercise-builder.js'), 'utf8');
+  const builderOrigin = script.match(/const builderOrigin=[^\n]*\n/)[0];
+  const apiUrl = script.match(/function apiUrl[\s\S]*?}\n/)[0];
+  const failureMessage = script.match(/function failureMessage[\s\S]*?}\n/)[0];
+  const evaluate = port => new Function(`const location={port:'${port}'};${builderOrigin}${apiUrl}${failureMessage}return {apiUrl,failureMessage};`)();
+
+  assert.equal(evaluate('4178').apiUrl('/api/exercises'), '/api/exercises');
+  assert.equal(evaluate('4199').apiUrl('/api/exercises'), '/api/exercises');
+  assert.equal(evaluate('63342').apiUrl('/api/exercises'), 'http://127.0.0.1:4178/api/exercises');
+  assert.match(evaluate('4178').failureMessage(new TypeError('Failed to fetch')), /Builder-Server ist nicht erreichbar.*exercise-builder\.html/);
+  assert.equal(evaluate('4178').failureMessage(Error('Import fehlgeschlagen')), 'Import fehlgeschlagen');
+});
+
+test('start scripts for Linux, macOS, and Windows launch the builder', { timeout: 20000 }, async () => {
+  const shell = path.resolve(__dirname, '../../tools/start-exercise-builder.sh');
+  const batch = path.resolve(__dirname, '../../tools/start-exercise-builder.cmd');
+  assert.match(fs.readFileSync(shell, 'utf8'), /exercise-builder-server\.cjs/);
+  assert.match(fs.readFileSync(batch, 'utf8'), /exercise-builder-server\.cjs/);
+  assert.match(fs.readFileSync(batch, 'utf8'), /%~dp0/);
+
+  if (process.platform === 'win32') return;
+  assert.ok(fs.statSync(shell).mode & 0o111, 'start-exercise-builder.sh muss ausführbar sein');
+
+  const { child, output } = collectProcess(shell, ['--no-open'], 0);
+  try {
+    const match = await waitFor(() => output.out, /Übungs-Builder: (http:\/\/127\.0\.0\.1:(\d+)\/exercise-builder\.html)/);
+    assert.equal((await fetch(match[1])).status, 200);
+  } finally {
+    child.kill();
+  }
+});
+
+test('start command serves the builder, names its catalog file, and explains a busy port', { timeout: 20000 }, async () => {
+  const first = startCommand(['--no-open'], 0);
+  let duplicate = null;
+  try {
+    const match = await waitFor(() => first.output.out, /Übungs-Builder: (http:\/\/127\.0\.0\.1:(\d+)\/exercise-builder\.html)/);
+    const url = match[1];
+    assert.match(first.output.out, /custom-exercises\.js/);
+
+    const page = await fetch(url);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /Übungen erstellen/);
+
+    const api = await fetch(new URL('/api/exercises', url));
+    assert.equal(api.status, 200);
+    assert.equal((await api.json()).version, 1);
+
+    duplicate = startCommand(['--no-open'], Number(match[2]));
+    const exitCode = await new Promise(resolve => duplicate.child.once('exit', resolve));
+    assert.equal(exitCode, 1);
+    assert.match(duplicate.output.err, /ist schon belegt/);
+    assert.match(duplicate.output.err, new RegExp(`127\\.0\\.0\\.1:${match[2]}`));
+  } finally {
+    first.child.kill();
+    duplicate?.child.kill();
+  }
 });

@@ -72,3 +72,25 @@ Aussprache liefern.
 `build-english-audio.cjs` bleibt ein vollständiger Neuaufbau mit einer Stimme und
 überschreibt die individuelle Stimmenauswahl. Nicht gleichzeitig mit der gezielten
 Neugenerierung ausführen.
+
+## Eigene Übungen erstellen (Dev)
+
+Der Übungs-Builder ist ein lokales Entwicklerwerkzeug für eigene Themen in der
+Lern-App. Ein Befehl liefert die Oberfläche aus und schreibt gespeicherte oder
+importierte Themen direkt nach `Lern-App/custom-exercises.js`:
+
+```sh
+./tools/start-exercise-builder.sh        # Linux und macOS
+tools\start-exercise-builder.cmd         # Windows, auch per Doppelklick
+```
+
+Beide Skripte starten `tools/exercise-builder-server.cjs` und reichen Argumente
+weiter. Der Server öffnet `http://127.0.0.1:4178/exercise-builder.html` im
+Standardbrowser und nennt beim Start die Zieldatei. Mit `--no-open` startet er ohne
+Browser, `EXERCISE_BUILDER_PORT` wählt einen anderen Port. Läuft schon eine Instanz,
+weist der Start auf die laufende Adresse hin. Fehlt Node.js, sagen die Skripte das
+und beenden sich.
+
+Lade die Oberfläche immer über diese Adresse. Öffnest du die HTML-Datei direkt
+(`file://`) oder über einen fremden Port, erreicht Speichern und Importieren die
+Katalog-API nicht; der Builder meldet dann „Builder-Server nicht erreichbar“.
