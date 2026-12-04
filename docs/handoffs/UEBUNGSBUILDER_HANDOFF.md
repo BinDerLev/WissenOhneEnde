@@ -23,8 +23,10 @@ Bei weiteren relevanten Design- oder Verhaltensentscheidungen nachfragen. Der Nu
 - Server-Routing und Katalogvalidierung sind bereinigt; Multiple-Choice muss die richtige Antwort enthalten.
 - Unvollständige Aufgaben werden beim Speichern, Exportieren und in der Vorschau mit Aufgabenposition gemeldet statt stillschweigend entfernt.
 - Ungespeicherte Formulare werden beim Wechseln, Importieren und Verlassen geschützt; ein Export enthält gültige Änderungen aus dem offenen Formular.
+- Aufgaben können direkt unter der Ausgangsaufgabe dupliziert werden; vorhandene Themen lassen sich als ungespeicherte Kopie mit neuem Titel duplizieren.
 - Vorschau und Lern-App verwenden dieselbe Antwortvergleichslogik, einschließlich Zahlen/Toleranz sowie Englisch-Normalisierung.
 - Der Builder hat automatisierte Tests für Entwurfsvalidierung, Antwortvergleich und API-CRUD/Import.
+- Duplizieren von Fragen/Themen sowie unabhängige Kopien der Antwortoptionen sind durch Modeltests abgedeckt; die Builder-Interaktion wurde im Browser geprüft, ohne die Nutzerdaten zu speichern.
 - Die Oberfläche kann auch über WebStorms statischen Projektserver (`localhost:63342/.../tools/exercise-builder.html`) geladen werden; CSS/Skripte nutzen relative URLs und die Daten-API bleibt auf `127.0.0.1:4178`.
 - Die API erlaubt CORS nur für den Builder-eigenen Ursprung und die lokalen WebStorm-Ursprünge auf Port 63342.
 - Der Builder ist nicht in der normalen App verlinkt.

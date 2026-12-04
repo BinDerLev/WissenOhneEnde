@@ -1,4 +1,24 @@
 (function (global) {
+  function duplicateQuestion(question) {
+    return {
+      ...question,
+      ...(Array.isArray(question.options) ? { options: [...question.options] } : {})
+    };
+  }
+
+  function duplicateTopicDraft(topic) {
+    const previousCopy = / \(Kopie(?: (\d+))?\)$/.exec(topic.title);
+    const baseTitle = previousCopy ? topic.title.slice(0, previousCopy.index) : topic.title;
+    const copyNumber = previousCopy ? Number(previousCopy[1] || 1) + 1 : null;
+    const suffix = copyNumber ? ` (Kopie ${copyNumber})` : ' (Kopie)';
+    return {
+      ...topic,
+      id: undefined,
+      title: `${baseTitle.slice(0, 80 - suffix.length)}${suffix}`,
+      questions: topic.questions.map(duplicateQuestion)
+    };
+  }
+
   function validateTopic(topic) {
     if (!topic.title) return { message: 'Bitte einen Thementitel eingeben.', field: 'title' };
     if (!topic.explanation) return { message: 'Bitte eine Erklärung eingeben.', field: 'explanation' };
@@ -23,7 +43,7 @@
     return null;
   }
 
-  const api = { validateTopic };
+  const api = { duplicateQuestion, duplicateTopicDraft, validateTopic };
   global.LernLaborExerciseBuilder = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);

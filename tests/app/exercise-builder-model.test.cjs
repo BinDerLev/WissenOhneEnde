@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { validateTopic } = require('../../tools/exercise-builder-model.js');
+const { duplicateQuestion, duplicateTopicDraft, validateTopic } = require('../../tools/exercise-builder-model.js');
 
 function draft(question) {
   return {
@@ -29,4 +29,27 @@ test('draft validation allows zero and checks math and multiple-choice answers',
   assert.match(validateTopic({ ...draft({ text: '1 + 1', answer: 'zwei' }), subject: 'math' }).message, /gültige Zahl/);
   assert.match(validateTopic(draft({ text: 'Frage?', answer: 'richtig', options: ['richtig'] })).message, /mindestens zwei/);
   assert.match(validateTopic(draft({ text: 'Frage?', answer: 'richtig', options: ['falsch', 'vielleicht'] })).message, /richtige Antwort/);
+});
+
+test('duplicate helpers create independent copies and unique copy labels', () => {
+  const question = { text: 'Frage?', answer: 'Ja', options: ['Ja', 'Nein'] };
+  const questionCopy = duplicateQuestion(question);
+  questionCopy.options.push('Vielleicht');
+  assert.deepEqual(question.options, ['Ja', 'Nein']);
+
+  const original = {
+    id: 'custom:german:1:original',
+    title: 'Thema',
+    subject: 'german',
+    grade: 1,
+    explanation: 'Erklärung',
+    questions: [question]
+  };
+  const copy = duplicateTopicDraft(original);
+  assert.equal(copy.id, undefined);
+  assert.equal(copy.title, 'Thema (Kopie)');
+  assert.notEqual(copy.questions, original.questions);
+  assert.notEqual(copy.questions[0].options, question.options);
+  assert.equal(duplicateTopicDraft(copy).title, 'Thema (Kopie 2)');
+  assert.ok(duplicateTopicDraft({ ...original, title: 'x'.repeat(80) }).title.length <= 80);
 });

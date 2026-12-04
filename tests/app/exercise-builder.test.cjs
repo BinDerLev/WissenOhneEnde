@@ -88,6 +88,10 @@ test('builder API permits only the local WebStorm preview origin with preflight 
 
     const rejected = await fetch(`${base}/api/exercises`, { headers: { Origin: 'http://localhost:63343' } });
     assert.equal(rejected.status, 403);
+
+    const lessonSession = await fetch(`${base}/Lern-App/lesson-session.js`);
+    assert.equal(lessonSession.status, 200);
+    assert.match(lessonSession.headers.get('content-type'), /javascript/);
   });
 });
 

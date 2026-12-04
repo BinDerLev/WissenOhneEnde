@@ -1,4 +1,4 @@
-let catalog={version:1,topics:[]},selected=null,previewQuestionIndex=0,cleanSnapshot='',editorRevision=0;
+let catalog={version:1,topics:[]},selected=null,previewQuestionIndex=0,cleanSnapshot='',editorRevision=0,unsavedCopy=false;
 const previewAttempts=new Map();
 const $=id=>document.getElementById(id);
 function apiUrl(path){const base=location.port==='4178'?'':`${location.protocol}//127.0.0.1:4178`;return `${base}${path}`}
@@ -7,12 +7,14 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 function renderTopics(){const el=$('topic-list');el.innerHTML=catalog.topics.map((t,i)=>`<button class="topic-item ${selected===i?'active':''}" data-index="${i}" type="button"><strong>${esc(t.title)}</strong><br><small>${esc(t.subject)} · Klasse ${t.grade} · ${t.questions.length} Aufgaben</small></button>`).join('')||'<p>Noch keine Themen.</p>';el.querySelectorAll('[data-index]').forEach(b=>b.onclick=()=>{if(confirmDiscardChanges())edit(+b.dataset.index)});}
 function blankQuestion(){return {text:'',answer:'',options:[],hint:'',solution:'',modelText:''}}
 function formSnapshot(){return JSON.stringify({subject:$('subject').value,grade:$('grade').value,title:$('title').value,description:$('description').value,explanation:$('explanation').value,questions:[...$('questions').children].map(el=>Object.fromEntries(['text','kind','answer','options','hint','solution','modelText'].map(name=>[name,el.querySelector(`[name="${name}"]`).value])))})}
-function markClean(){cleanSnapshot=formSnapshot()}
-function hasUnsavedChanges(){return formSnapshot()!==cleanSnapshot}
+function markClean(){cleanSnapshot=formSnapshot();unsavedCopy=false}
+function hasUnsavedChanges(){return unsavedCopy||formSnapshot()!==cleanSnapshot}
 function confirmDiscardChanges(){return !hasUnsavedChanges()||confirm('Du hast ungespeicherte Änderungen. Wirklich verwerfen?')}
-function newTopic(checkChanges=true){if(checkChanges&&!confirmDiscardChanges())return;editorRevision+=1;selected=null;$('editor-title').textContent='Neues Thema';$('subject').value='english';$('grade').value='3';$('title').value='';$('description').value='';$('explanation').value='';$('questions').innerHTML='';$('delete-topic').hidden=true;renderTopics();addQuestion(blankQuestion());markClean()}
-function edit(i){editorRevision+=1;selected=i;const t=catalog.topics[i];$('editor-title').textContent='Thema bearbeiten';$('subject').value=t.subject;$('grade').value=String(t.grade);$('title').value=t.title;$('description').value=t.description||'';$('explanation').value=t.explanation||'';$('delete-topic').hidden=false;$('questions').innerHTML='';(t.questions||[]).forEach(addQuestion);renderTopics();markClean()}
-function addQuestion(q=blankQuestion()){const i=$('questions').children.length;const choice=q.options?.length>0;const el=document.createElement('div');el.className='question-card';el.innerHTML=`<div class="question-card-header"><strong>Aufgabe ${i+1}</strong><button type="button" data-remove>Entfernen</button></div><div class="question-card-grid"><label class="full">Frage oder Aufgabe<input name="text" maxlength="600" value="${esc(q.text)}"></label><label>Antworttyp<select name="kind"><option value="choice" ${choice?'selected':''}>Multiple Choice</option><option value="free" ${!choice?'selected':''}>Freie Eingabe</option></select></label><label>Richtige Antwort<input name="answer" value="${esc(q.answer)}"></label><label class="full choices-label">Antwortoptionen – eine pro Zeile<textarea name="options" rows="4">${esc((q.options||[]).join('\n'))}</textarea></label><label>Tipp<input name="hint" maxlength="600" value="${esc(q.hint||'')}"></label><label>Lösung oder Muster<input name="solution" maxlength="600" value="${esc(q.solution||'')}"></label><label class="full">Englischer Vorlese-/Modelltext (optional)<input name="modelText" maxlength="2000" value="${esc(q.modelText||'')}"></label></div>`;$('questions').append(el);el.querySelector('[data-remove]').onclick=()=>{el.remove();renumber()};el.querySelector('[name=kind]').onchange=e=>syncChoice(el,e.target.value);syncChoice(el,choice?'choice':'free')}
+function newTopic(checkChanges=true){if(checkChanges&&!confirmDiscardChanges())return;editorRevision+=1;selected=null;unsavedCopy=false;$('editor-title').textContent='Neues Thema';$('subject').value='english';$('grade').value='3';$('title').value='';$('description').value='';$('explanation').value='';$('questions').innerHTML='';$('delete-topic').hidden=true;$('duplicate-topic').hidden=true;renderTopics();addQuestion(blankQuestion());markClean()}
+function fillEditor(topic){$('subject').value=topic.subject;$('grade').value=String(topic.grade);$('title').value=topic.title;$('description').value=topic.description||'';$('explanation').value=topic.explanation||'';$('questions').innerHTML='';(topic.questions||[]).forEach(question=>addQuestion(question))}
+function edit(i){editorRevision+=1;selected=i;const t=catalog.topics[i];$('editor-title').textContent='Thema bearbeiten';fillEditor(t);$('delete-topic').hidden=false;$('duplicate-topic').hidden=false;renderTopics();markClean()}
+function duplicateTopic(){if(selected===null)return;const copy=LernLaborExerciseBuilder.duplicateTopicDraft(collect());editorRevision+=1;selected=null;unsavedCopy=true;$('editor-title').textContent='Thema duplizieren';fillEditor(copy);$('delete-topic').hidden=true;$('duplicate-topic').hidden=true;renderTopics();show('Kopie erstellt. Änderungen werden erst beim Speichern übernommen.')}
+function addQuestion(q=blankQuestion(),insertAfter=null){const i=$('questions').children.length;const choice=q.options?.length>0;const el=document.createElement('div');el.className='question-card';el.innerHTML=`<div class="question-card-header"><strong>Aufgabe ${i+1}</strong><div class="question-card-actions"><button type="button" data-duplicate>Duplizieren</button><button type="button" data-remove>Entfernen</button></div></div><div class="question-card-grid"><label class="full">Frage oder Aufgabe<input name="text" maxlength="600" value="${esc(q.text)}"></label><label>Antworttyp<select name="kind"><option value="choice" ${choice?'selected':''}>Multiple Choice</option><option value="free" ${!choice?'selected':''}>Freie Eingabe</option></select></label><label>Richtige Antwort<input name="answer" value="${esc(q.answer)}"></label><label class="full choices-label">Antwortoptionen – eine pro Zeile<textarea name="options" rows="4">${esc((q.options||[]).join('\n'))}</textarea></label><label>Tipp<input name="hint" maxlength="600" value="${esc(q.hint||'')}"></label><label>Lösung oder Muster<input name="solution" maxlength="600" value="${esc(q.solution||'')}"></label><label class="full">Englischer Vorlese-/Modelltext (optional)<input name="modelText" maxlength="2000" value="${esc(q.modelText||'')}"></label></div>`;if(insertAfter)insertAfter.after(el);else $('questions').append(el);el.querySelector('[data-duplicate]').onclick=()=>{const kind=el.querySelector('[name="kind"]').value;const values=Object.fromEntries(['text','answer','hint','solution','modelText'].map(name=>[name,el.querySelector(`[name="${name}"]`).value]));if(kind==='choice')values.options=el.querySelector('[name="options"]').value.split('\n').map(option=>option.trim()).filter(Boolean);const duplicate=addQuestion(LernLaborExerciseBuilder.duplicateQuestion(values),el);renumber();duplicate.querySelector('[name="text"]').focus();show('Aufgabe dupliziert. Noch nicht gespeichert.')};el.querySelector('[data-remove]').onclick=()=>{el.remove();renumber();refreshPreview()};el.querySelector('[name=kind]').onchange=e=>syncChoice(el,e.target.value);syncChoice(el,choice?'choice':'free');refreshPreview();return el}
 function renumber(){[...$('questions').children].forEach((el,i)=>el.querySelector('.question-card-header strong').textContent=`Aufgabe ${i+1}`)}
 function syncChoice(el,kind){el.querySelector('.choices-label').hidden=kind==='free'}
 function collect(){const subject=$('subject').value,grade=Number($('grade').value);const id=`custom:${subject}:${grade}:${(selected!==null?catalog.topics[selected].id.split(':').pop():Date.now().toString(36))}`;const questions=[...$('questions').children].map(el=>{const v=n=>el.querySelector(`[name="${n}"]`).value.trim();const kind=v('kind');const options=v('options').split('\n').map(s=>s.trim()).filter(Boolean);const rawAnswer=v('answer');const answer=subject==='math'&&/^[-+]?\d+(?:[,.]\d+)?$/.test(rawAnswer)?Number(rawAnswer.replace(',','.')):rawAnswer;const choiceOptions=kind==='choice'?[...new Set([String(answer),...options])]:undefined;return {text:v('text'),answer,options:choiceOptions,hint:v('hint'),solution:v('solution'),modelText:v('modelText')||undefined}});return {id,title:$('title').value.trim(),subject,grade,skill:'custom',icon:'✎',description:$('description').value.trim(),explanation:$('explanation').value.trim(),difficulty:'medium',questions}}
@@ -52,6 +54,22 @@ function renderPreviewQuestion(topic){
     previewQuestionIndex+=Number(button.dataset.step);
     renderPreviewQuestion(topic);
   });
+}
+function refreshPreview(){
+  const preview=$('preview');
+  if(preview.hidden)return;
+  const topic=collect();
+  const error=LernLaborExerciseBuilder.validateTopic(topic);
+  if(error){
+    previewAttempts.clear();
+    preview.hidden=false;
+    preview.innerHTML=`<p class="preview-validation" role="status">Vorschau wird aktualisiert, sobald die Eingaben gültig sind. ${esc(error.message)}</p>`;
+    return;
+  }
+  previewQuestionIndex=Math.min(previewQuestionIndex,topic.questions.length-1);
+  previewAttempts.clear();
+  preview.dataset.topicTitle=topic.title;
+  renderPreviewQuestion(topic);
 }
 function previewTopic(){
   const topic=collect();
@@ -113,6 +131,9 @@ async function importCatalog(file){
   catalog=await response.json();selected=null;renderTopics();newTopic(false);show(`${catalog.topics.length} Themen importiert und gespeichert.`);
 }
 $('preview-topic').onclick=previewTopic;
+$('editor').addEventListener('input',event=>{if(!event.target.closest('#preview'))refreshPreview()});
+$('editor').addEventListener('change',event=>{if(!event.target.closest('#preview'))refreshPreview()});
+$('duplicate-topic').onclick=duplicateTopic;
 $('export-catalog').onclick=exportCatalog;
 $('import-catalog').onclick=()=>$('import-file').click();
 $('new-topic').onclick=()=>newTopic();$('add-question').onclick=()=>addQuestion();$('save-topic').onclick=()=>save().catch(e=>show(e.message));$('delete-topic').onclick=()=>{const discardNotice=hasUnsavedChanges()?' Ungespeicherte Änderungen werden ebenfalls verworfen.':'';if(selected!==null&&confirm(`Dieses Thema wirklich löschen?${discardNotice}`)){const nextCatalog={...catalog,topics:catalog.topics.filter((_,index)=>index!==selected)};fetch(apiUrl('/api/exercises'),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(nextCatalog)}).then(r=>r.ok?r.json():r.json().catch(()=>({})).then(d=>Promise.reject(Error(d.error||'Löschen fehlgeschlagen')))).then(data=>{catalog=data;newTopic(false);show('Thema gelöscht.')}).catch(e=>show(e.message))}};

@@ -135,6 +135,11 @@ textarea {
   justify-content: space-between;
 }
 
+.question-card-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .question-card-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

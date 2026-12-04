@@ -123,7 +123,7 @@ function createServer({ catalogPath = catalogFile, serverPort = port } = {}) {
       if (url.pathname === '/exercise-builder.css') return serveFile(res, path.join(__dirname, 'exercise-builder.css'), 'text/css; charset=utf-8');
       if (url.pathname === '/exercise-builder.js') return serveFile(res, path.join(__dirname, 'exercise-builder.js'), 'text/javascript; charset=utf-8');
       if (url.pathname === '/exercise-builder-model.js') return serveFile(res, path.join(__dirname, 'exercise-builder-model.js'), 'text/javascript; charset=utf-8');
-      if (url.pathname === '/lesson-session.js') return serveFile(res, path.join(app, 'lesson-session.js'), 'text/javascript; charset=utf-8');
+      if (url.pathname === '/lesson-session.js' || url.pathname === '/Lern-App/lesson-session.js') return serveFile(res, path.join(app, 'lesson-session.js'), 'text/javascript; charset=utf-8');
       if (url.pathname === '/api/exercises' && req.method === 'GET') return send(res, 200, readCatalog(catalogPath));
       if (url.pathname === '/api/exercises' && req.method === 'PUT') {
         const catalog = await readJson(req);
