@@ -25,7 +25,7 @@ function addQuestion(q=blankQuestion(),insertAfter=null){
   const choice=q.options?.length>0;
   const el=document.createElement('div');
   el.className='question-card';
-  el.innerHTML=`<div class="question-card-header"><label class="question-select"><input type="checkbox" name="select-question" aria-label="Aufgabe auswählen"><strong>Aufgabe ${i+1}</strong></label><div class="question-card-actions"><button type="button" data-up aria-label="Aufgabe nach oben verschieben">↑ Hoch</button><button type="button" data-down aria-label="Aufgabe nach unten verschieben">↓ Runter</button><button type="button" data-duplicate>Duplizieren</button><button type="button" data-remove>Entfernen</button></div></div><div class="question-card-grid"><label class="full">Frage oder Aufgabe<input name="text" maxlength="600" value="${esc(q.text)}"></label><label>Antworttyp<select name="kind"><option value="choice" ${choice?'selected':''}>Multiple Choice</option><option value="free" ${!choice?'selected':''}>Freie Eingabe</option></select></label><label>Richtige Antwort<input name="answer" value="${esc(q.answer)}"></label><label class="full choices-label">Antwortoptionen – eine pro Zeile<textarea name="options" rows="4">${esc((q.options||[]).join('\n'))}</textarea></label><label>Tipp<input name="hint" maxlength="600" value="${esc(q.hint||'')}"></label><label>Lösung oder Muster<input name="solution" maxlength="600" value="${esc(q.solution||'')}"></label><label class="full">Englischer Vorlese-/Modelltext (optional)<input name="modelText" maxlength="2000" value="${esc(q.modelText||'')}"></label></div>`;
+  el.innerHTML=`<div class="question-card-header"><label class="question-select"><input type="checkbox" name="select-question" aria-label="Aufgabe auswählen"><strong>Aufgabe ${i+1}</strong></label><div class="question-card-actions"><button type="button" data-up aria-label="Aufgabe nach oben verschieben">↑ Hoch</button><button type="button" data-down aria-label="Aufgabe nach unten verschieben">↓ Runter</button><button type="button" data-duplicate>Duplizieren</button><button type="button" data-remove>Entfernen</button></div></div><div class="question-card-grid"><label class="full">Frage oder Aufgabe<input name="text" maxlength="600" value="${esc(q.text)}"></label><label>Antworttyp<select name="kind"><option value="choice" ${choice?'selected':''}>Multiple Choice</option><option value="free" ${!choice?'selected':''}>Freie Eingabe</option></select></label><label>Richtige Antwort<input name="answer" value="${esc(q.answer)}"></label><label class="full choices-label">Antwortoptionen – eine pro Zeile<textarea name="options" rows="4">${esc((q.options||[]).join('\n'))}</textarea></label><label>Tipp<input name="hint" maxlength="600" value="${esc(q.hint||'')}"></label><label>Lösung oder Muster<input name="solution" maxlength="600" value="${esc(q.solution||'')}"></label><label class="full">Englischer Vorlese-/Modelltext (optional)<div class="model-text-row"><input name="modelText" maxlength="2000" value="${esc(q.modelText||'')}" placeholder="Wird bei Englisch aus der richtigen Antwort erzeugt"><button type="button" data-generate-model>Aus Antwort erzeugen</button></div></label></div>`;
   if(insertAfter)insertAfter.after(el);else $('questions').append(el);
   el.querySelector('[data-duplicate]').onclick=()=>{
     const duplicate=addQuestion(LernLaborExerciseBuilder.duplicateQuestion(questionValues(el)),el);
@@ -36,6 +36,32 @@ function addQuestion(q=blankQuestion(),insertAfter=null){
   el.querySelector('[data-down]').onclick=()=>moveCard(el,1);
   el.querySelector('[name="select-question"]').onchange=updateBulkActions;
   el.querySelector('[name=kind]').onchange=e=>syncChoice(el,e.target.value);
+  const modelText=el.querySelector('[name="modelText"]');
+  const answer=el.querySelector('[name="answer"]');
+  if(!modelText.value&&$('subject').value==='english'){
+    modelText.value=answer.value;
+    modelText.dataset.generated=answer.value?'true':'false';
+  }
+  answer.addEventListener('input',()=>{
+    if($('subject').value==='english'&&(modelText.dataset.generated==='true'||!modelText.value.trim())){
+      modelText.value=answer.value;
+      modelText.dataset.generated=answer.value?'true':'false';
+    }
+  });
+  el.querySelector('[name="text"]').addEventListener('input',()=>{
+    if($('subject').value==='english'&&!answer.value.trim()&&(modelText.dataset.generated==='true'||!modelText.value.trim())){
+      modelText.value=el.querySelector('[name="text"]').value;
+      modelText.dataset.generated=modelText.value?'true':'false';
+    }
+  });
+  modelText.addEventListener('input',()=>{modelText.dataset.generated='false'});
+  el.querySelector('[data-generate-model]').onclick=()=>{
+    const generated=answer.value.trim()||el.querySelector('[name="text"]').value.trim();
+    modelText.value=generated;
+    modelText.dataset.generated=generated?'true':'false';
+    modelText.focus();
+    show(generated?'Vorlese-/Modelltext wurde aus Antwort oder Aufgabe erzeugt.':'Bitte zuerst eine Aufgabe oder richtige Antwort eingeben.');
+  };
   syncChoice(el,choice?'choice':'free');renumber();updateBulkActions();refreshPreview();
   return el;
 }
@@ -97,7 +123,7 @@ function renderPreviewQuestion(topic){
   const options=question.options?.length
     ? `<div class="options-list" role="group" aria-label="Wähle deine Antwort">${question.options.map((option,index)=>{const choice=String(option),isCorrect=choice===String(question.answer),isMistake=!attempt.correct&&choice===attempt.lastAnswer;return `<button class="option-button${attempt.correct&&isCorrect?' is-correct':''}${isMistake?' is-mistake':''}" type="button" data-answer="${esc(choice)}" ${attempt.correct?'disabled':''}><span class="option-letter" aria-hidden="true">${String.fromCharCode(65+index)}</span><span class="option-text">${esc(choice)}</span><span class="option-status" aria-hidden="true">${attempt.correct&&isCorrect?'✓':isMistake?'↻':'→'}</span></button>`}).join('')}</div>`
     : `<form class="answer-form"><label class="sr-only" for="preview-answer">Deine Antwort</label><input class="answer-input" id="preview-answer" type="text" inputmode="${topic.subject==='math'?'decimal':'text'}" placeholder="Deine Antwort" required ${attempt.correct?'disabled':''}><button class="primary-button" type="submit" ${attempt.correct?'disabled':''}>Prüfen</button></form>`;
-  preview.innerHTML=`<div class="preview-toolbar"><p>${esc(topic.title)}</p><div class="preview-progress-wrap"><span>Aufgabe ${previewQuestionIndex+1} von ${questionCount}</span><div class="preview-progress" aria-hidden="true">${topic.questions.map((_,index)=>`<span class="${index===previewQuestionIndex?'active':''}"></span>`).join('')}</div></div></div><article class="exercise-card"><div class="exercise-prompt"><h2 class="question">${esc(question.text)}</h2>${question.modelText?'<div class="english-audio"><button class="secondary-button" type="button" disabled>▶ Anhören und nachsprechen</button><p class="section-copy">Deine Aussprache wird nicht automatisch bewertet.</p></div>':''}</div><div class="exercise-answer"><h2 class="answer-title">${question.options?.length?'Wähle deine Antwort':'Gib deine Antwort ein'}</h2>${options}<p class="feedback${attempt.correct?' correct':attempt.message?' incorrect':''}" role="status">${esc(attempt.message)}</p></div></article><div class="exercise-actions">${question.hint?'<button class="hint-button" type="button" data-hint-toggle>Tipp anzeigen</button>':''}<div class="preview-navigation"><button class="preview-step" type="button" data-step="-1" ${previewQuestionIndex===0?'disabled':''}>← Vorherige</button><button class="preview-step" type="button" data-step="1" ${previewQuestionIndex===questionCount-1?'disabled':''}>Nächste →</button></div>${question.hint?`<p class="preview-hint" hidden>${esc(question.hint)}</p>`:''}</div>`;
+  preview.innerHTML=`<div class="preview-toolbar"><p>${esc(topic.title)}</p><div class="preview-progress-wrap"><span>Aufgabe ${previewQuestionIndex+1} von ${questionCount}</span><div class="preview-progress" aria-hidden="true">${topic.questions.map((_,index)=>`<span class="${index===previewQuestionIndex?'active':''}"></span>`).join('')}</div></div></div><article class="exercise-card"><div class="exercise-prompt"><h2 class="question">${esc(question.text)}</h2>${question.modelText?`<div class="english-audio"><button class="secondary-button" type="button" data-speak-model>▶ Vorlesen / nachsprechen</button><p class="section-copy">Der Browser liest den Modelltext vor. Deine Aussprache wird nicht automatisch bewertet.</p></div>`:''}</div><div class="exercise-answer"><h2 class="answer-title">${question.options?.length?'Wähle deine Antwort':'Gib deine Antwort ein'}</h2>${options}<p class="feedback${attempt.correct?' correct':attempt.message?' incorrect':''}" role="status">${esc(attempt.message)}</p></div></article><div class="exercise-actions">${question.hint?'<button class="hint-button" type="button" data-hint-toggle>Tipp anzeigen</button>':''}<div class="preview-navigation"><button class="preview-step" type="button" data-step="-1" ${previewQuestionIndex===0?'disabled':''}>← Vorherige</button><button class="preview-step" type="button" data-step="1" ${previewQuestionIndex===questionCount-1?'disabled':''}>Nächste →</button></div>${question.hint?`<p class="preview-hint" hidden>${esc(question.hint)}</p>`:''}</div>`;
   const submitAnswer=answer=>{
     const normalize=topic.subject==='english'?LernLessonSession.normalizeEnglishAnswer:value=>String(value).toLocaleLowerCase('de-DE');
     const result=LernLessonSession.matchesAnswer(question,String(answer),normalize);
@@ -113,6 +139,13 @@ function renderPreviewQuestion(topic){
     const input=preview.querySelector('.answer-input');
     if(input.value.trim())submitAnswer(input.value);
     else input.focus();
+  });
+  preview.querySelector('[data-speak-model]')?.addEventListener('click',()=>{
+    if(!('speechSynthesis' in window)){show('Die Sprachausgabe wird von diesem Browser nicht unterstützt.');return}
+    window.speechSynthesis.cancel();
+    const utterance=new SpeechSynthesisUtterance(question.modelText);
+    utterance.lang='en-US';
+    window.speechSynthesis.speak(utterance);
   });
   preview.querySelector('[data-hint-toggle]')?.addEventListener('click',event=>{
     const hint=preview.querySelector('.preview-hint');
@@ -199,6 +232,19 @@ async function importCatalog(file){
   if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'Import fehlgeschlagen')}
   catalog=await response.json();selected=null;renderTopics();newTopic(false);show(`${catalog.topics.length} Themen importiert und gespeichert.`);
 }
+$('subject').addEventListener('change',()=>{
+  if($('subject').value!=='english')return;
+  [...$('questions').children].forEach(el=>{
+    const modelText=el.querySelector('[name="modelText"]');
+    if(!modelText.value.trim()){
+      const answer=el.querySelector('[name="answer"]').value.trim();
+      const text=el.querySelector('[name="text"]').value.trim();
+      modelText.value=answer||text;
+      modelText.dataset.generated=modelText.value?'true':'false';
+    }
+  });
+  refreshPreview();
+});
 $('preview-topic').onclick=previewTopic;
 $('editor').addEventListener('input',event=>{if(!event.target.closest('#preview'))refreshPreview()});
 $('editor').addEventListener('change',event=>{if(!event.target.closest('#preview'))refreshPreview()});

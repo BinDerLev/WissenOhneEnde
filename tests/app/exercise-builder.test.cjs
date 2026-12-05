@@ -115,6 +115,10 @@ test('builder exposes live preview, sorting, bulk actions and pasted-question co
   assert.match(html, /id="paste-questions" class="secondary"/);
   assert.match(html, /id="add-question" class="primary"/);
   assert.match(css, /\.question-card-actions\s*\{[^}]*flex-wrap:\s*wrap/s);
+  assert.match(script, /Englischer Vorlese-\/Modelltext/);
+  assert.match(script, /data-generate-model/);
+  assert.match(script, /SpeechSynthesisUtterance/);
+  assert.match(script, /utterance\.lang='en-US'/);
 });
 
 test('builder uses relative assets for IDE previews and its local API for data', () => {

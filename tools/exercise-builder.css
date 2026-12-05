@@ -150,7 +150,19 @@ textarea {
 
 .bulk-paste-actions {
   justify-content: flex-end;
-  margin-top: 8px;
+  margin-top: 10px;
+}
+
+.bulk-paste-actions button {
+  min-height: 42px;
+  min-width: 150px;
+  border-radius: 9px;
+  font-weight: 750;
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+
+.bulk-paste-actions button:active {
+  transform: translateY(1px);
 }
 
 .bulk-actions {
@@ -219,6 +231,28 @@ textarea {
 
 .full {
   grid-column: 1 / -1;
+}
+
+.model-text-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.model-text-row button {
+  min-height: 42px;
+  border: 1px solid #40555d;
+  border-radius: 8px;
+  background: #121a1d;
+  color: #dbe5ea;
+  padding: 8px 11px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.model-text-row button:hover {
+  border-color: #69aeb9;
+  background: #17252a;
 }
 
 .actions {
@@ -430,6 +464,14 @@ button {
 
   .wide {
     grid-column: auto;
+  }
+
+  .model-text-row {
+    grid-template-columns: 1fr;
+  }
+
+  .model-text-row button {
+    width: 100%;
   }
 
   .catalog-actions {
