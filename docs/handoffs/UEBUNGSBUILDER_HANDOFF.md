@@ -24,6 +24,7 @@ Bei weiteren relevanten Design- oder Verhaltensentscheidungen nachfragen. Der Nu
 - Unvollständige Aufgaben werden beim Speichern, Exportieren und in der Vorschau mit Aufgabenposition gemeldet statt stillschweigend entfernt.
 - Ungespeicherte Formulare werden beim Wechseln, Importieren und Verlassen geschützt; ein Export enthält gültige Änderungen aus dem offenen Formular.
 - Aufgaben können direkt unter der Ausgangsaufgabe dupliziert werden; vorhandene Themen lassen sich als ungespeicherte Kopie mit neuem Titel duplizieren.
+- Aufgaben lassen sich sortieren, per Checkbox mehrfach auswählen, gemeinsam duplizieren oder löschen und als eine Aufgabe pro Zeile gesammelt einfügen.
 - Vorschau und Lern-App verwenden dieselbe Antwortvergleichslogik, einschließlich Zahlen/Toleranz sowie Englisch-Normalisierung.
 - Der Builder hat automatisierte Tests für Entwurfsvalidierung, Antwortvergleich und API-CRUD/Import.
 - Duplizieren von Fragen/Themen sowie unabhängige Kopien der Antwortoptionen sind durch Modeltests abgedeckt; die Builder-Interaktion wurde im Browser geprüft, ohne die Nutzerdaten zu speichern.

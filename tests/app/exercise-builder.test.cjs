@@ -95,6 +95,28 @@ test('builder API permits only the local WebStorm preview origin with preflight 
   });
 });
 
+test('builder exposes live preview, sorting, bulk actions and pasted-question controls', () => {
+  const html = fs.readFileSync(path.resolve(__dirname, '../../tools/exercise-builder.html'), 'utf8');
+  const script = fs.readFileSync(path.resolve(__dirname, '../../tools/exercise-builder.js'), 'utf8');
+  const css = fs.readFileSync(path.resolve(__dirname, '../../tools/exercise-builder.css'), 'utf8');
+  assert.match(html, /id="paste-questions"/);
+  assert.match(html, /id="bulk-paste-text"/);
+  assert.match(html, /id="duplicate-selected"/);
+  assert.match(html, /id="delete-selected"/);
+  assert.match(script, /\[name="select-question"\]/);
+  assert.match(script, /data-up/);
+  assert.match(script, /data-down/);
+  assert.match(script, /parseBulkQuestions/);
+  assert.match(script, /duplicateSelectedQuestions/);
+  assert.match(script, /editor.*addEventListener\('input'/);
+  assert.match(script, /editor.*addEventListener\('change'/);
+  assert.match(script, /Vorschau wird aktualisiert, sobald die Eingaben gültig sind/);
+  assert.match(css, /\[hidden\]\s*\{\s*display:\s*none !important;/);
+  assert.match(html, /id="paste-questions" class="secondary"/);
+  assert.match(html, /id="add-question" class="primary"/);
+  assert.match(css, /\.question-card-actions\s*\{[^}]*flex-wrap:\s*wrap/s);
+});
+
 test('builder uses relative assets for IDE previews and its local API for data', () => {
   const html = fs.readFileSync(path.resolve(__dirname, '../../tools/exercise-builder.html'), 'utf8');
   const script = fs.readFileSync(path.resolve(__dirname, '../../tools/exercise-builder.js'), 'utf8');

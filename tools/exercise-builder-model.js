@@ -19,6 +19,28 @@
     };
   }
 
+  function moveQuestion(questions, index, direction) {
+    const targetIndex = index + direction;
+    if (index < 0 || index >= questions.length || targetIndex < 0 || targetIndex >= questions.length) return questions;
+    const reordered = [...questions];
+    [reordered[index], reordered[targetIndex]] = [reordered[targetIndex], reordered[index]];
+    return reordered;
+  }
+
+  function duplicateSelectedQuestions(questions, selectedIndexes) {
+    const selected = new Set(selectedIndexes);
+    return questions.flatMap((question, index) => selected.has(index)
+      ? [duplicateQuestion(question), duplicateQuestion(question)]
+      : [duplicateQuestion(question)]);
+  }
+
+  function parseBulkQuestions(text) {
+    return String(text || '').split(/\r?\n/)
+      .map(line => line.trim())
+      .filter(Boolean)
+      .map(text => ({ text, answer: '', options: [], hint: '', solution: '', modelText: '' }));
+  }
+
   function validateTopic(topic) {
     if (!topic.title) return { message: 'Bitte einen Thementitel eingeben.', field: 'title' };
     if (!topic.explanation) return { message: 'Bitte eine Erklärung eingeben.', field: 'explanation' };
@@ -43,7 +65,7 @@
     return null;
   }
 
-  const api = { duplicateQuestion, duplicateTopicDraft, validateTopic };
+  const api = { duplicateQuestion, duplicateTopicDraft, moveQuestion, duplicateSelectedQuestions, parseBulkQuestions, validateTopic };
   global.LernLaborExerciseBuilder = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);
