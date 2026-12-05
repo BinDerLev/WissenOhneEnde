@@ -36,8 +36,6 @@ Unterstrichene englische Wörter und Lautsprecherknöpfe erlauben das erneute An
 
 Die Aufnahmen liegen unter `Lern-App/audio/english/`; `english-audio-manifest.js` ordnet markierte englische Texte den Clips zu. `node scripts/build-english-audio.cjs` erzeugt die Aufnahmen über `scripts/build_english_audio.py` mit Kokoro/ONNX Runtime und komprimiert sie mit LAME. Das Sprachmodell wird einmal geladen und für alle Clips wiederverwendet; der Browser führt kein Sprachmodell aus. Bereits vorhandene Clips werden wiederverwendet. Für den Betrieb der Website sind weder macOS noch Python, eine installierte Stimme oder Whisper erforderlich. Audioclips werden erst bei einer Höraktion geladen, nicht gemeinsam beim Öffnen der App.
 
-„Anhören und nachsprechen“ bietet Modelle für eigenes Sprechtraining. Es gibt keine Mikrofonaufnahme und keine automatische Aussprachebewertung.
-
 ## Reichweite und Prüfung
 
 Das Angebot übt ausgewählte Teilkompetenzen. Es ersetzt weder Unterricht noch eine vollständige Lehrplanabdeckung. Freies Sprechen und Schreiben, echte Gespräche, authentische längere Hör-/Hörsehtexte, Präsentationen und eine individuelle Rückmeldung durch eine Lehrkraft bleiben außerhalb der automatischen Bewertung. Die selbst verfassten Kurztexte sind didaktische Materialien, keine authentischen Quellen aus englischsprachigen Medien. Kulturaufgaben verdeutlichen unterschiedliche Lebenswelten und vermeiden pauschale Aussagen über alle Familien eines Landes.
