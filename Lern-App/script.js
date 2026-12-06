@@ -162,6 +162,7 @@ function renderLearnerDialog(view = "list") {
   };
   const switchingDuringPractice = LernLessonSession.isOpen(activeLesson) && isEinmaleins(activeLesson.topic);
   learnerDialogBody.innerHTML = `
+    <p class="learner-dialog-intro">Wähle ein Profil, damit Fortschritt und Übungsstand richtig gespeichert werden.</p>
     <ul class="learner-list">${learnerData.learners.map(item => {
       const active = item.id === profile.id;
       const name = escapeHtml(item.name);
@@ -169,7 +170,16 @@ function renderLearnerDialog(view = "list") {
       return `<li class="learner-list-item${active ? " is-active" : ""}">
         <span class="learner-avatar" aria-hidden="true">${initial}</span>
         <span class="learner-list-name">${name}${active ? "<small>Lernt gerade</small>" : ""}</span>
-        ${active ? '<span class="learner-current-check" aria-hidden="true">✓</span>' :
+        ${active ? `<span class="learner-current-check" aria-hidden="true">✓</span>
+          <button class="learner-edit-button" type="button" data-learner-action="rename" aria-label="Profil ${name} umbenennen" title="Profil umbenennen">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="m4 20 1.2-4.6L17.5 3.1a2 2 0 0 1 2.8 2.8L8 18.8 4 20Z" />
+              <path d="m5.2 15.4 3.4 3.4M16.1 4.5l3.4 3.4M4 20l4-.8" />
+            </svg>
+          </button>
+          <button class="learner-remove-button" type="button" data-learner-action="delete" aria-label="Profil ${name} löschen" title="Profil löschen">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16m-10 4v6m4-6v6M5 7l1 14h12l1-14M9 7V4h6v3" /></svg>
+          </button>` :
           `<button class="parent-button learner-switch-button" type="button" data-learner-action="switch"
             data-learner-id="${escapeHtml(item.id)}" aria-label="Zu ${name} wechseln">Wechseln</button>`}
       </li>`;
@@ -188,10 +198,7 @@ function renderLearnerDialog(view = "list") {
           <div><h4>Sitzt schon sicher</h4>${renderStats(["secure"], "Hier stehen Aufgaben, die du selbstständig richtig und zügig löst.")}</div>
         </div>` : '<p class="learner-empty-stat">Sobald du Einmaleins-Aufgaben beantwortest, siehst du hier deinen Übungsstand.</p>'}
     </section>
-    <div class="learner-profile-actions">
-      <button class="parent-button" type="button" data-learner-action="rename">Profil umbenennen</button>
-      <button class="learner-remove-link" type="button" data-learner-action="delete">Profil löschen</button>
-    </div>`;
+    `;
   if (learnerDialog.open) learnerDialogTitle.focus({ preventScroll: true });
 }
 
@@ -644,7 +651,7 @@ function renderLesson() {
 
   lessonView.innerHTML = `
     <div class="lesson-toolbar">
-      <button class="back-button" type="button" id="back-button" aria-label="Zur Themenübersicht"><span aria-hidden="true">←</span></button>
+      <button class="back-button" type="button" id="back-button" aria-label="Zur Themenübersicht"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12H4m0 0 7-7m-7 7 7 7" /></svg></button>
       <div class="lesson-progress">
         <p class="lesson-step">Aufgabe ${position + 1} von ${questions.length}</p>
         <div class="progress-track" id="progress-track" role="progressbar" aria-label="Gelöste Aufgaben" aria-valuemin="0" aria-valuemax="${questions.length}" aria-valuenow="${answered}">
