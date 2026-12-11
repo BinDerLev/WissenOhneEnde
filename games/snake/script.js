@@ -529,7 +529,13 @@ function endGame() {
     if (challengeMode) saveDailyResult(dailyCompleted);
     saveProgress();
     draw();
-    window.GameRoundSession.finish(dailyCompleted);
+    window.GameRoundSession.finish(dailyCompleted, {
+        title: dailyCompleted ? '🎉 Challenge geschafft!' : '😢 Game Over!',
+        message: dailyCompleted
+            ? 'Du hast die Tages-Challenge abgeschlossen!'
+            : 'Deine Schlange ist zusammengestoßen.',
+        score
+    });
 }
 
 draw();

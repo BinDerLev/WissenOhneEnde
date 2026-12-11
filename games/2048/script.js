@@ -375,12 +375,10 @@ function checkGameState() {
 
   if (gameWon) {
     markDailyComplete(true);
-    showGameOverOverlay(true);
     finishRound();
   } else if (isGameOver()) {
     gameOver = true;
     markDailyComplete(false);
-    showGameOverOverlay(false);
     finishRound();
   }
 }
@@ -392,7 +390,12 @@ function finishRound() {
   undoBtn.disabled = !previousState || !undoAvailable;
   standardModeBtn.disabled = true;
   dailyModeBtn.disabled = true;
-  window.GameRoundSession.finish(gameWon);
+  saveProgress();
+  window.GameRoundSession.finish(gameWon, {
+    title: gameWon ? '🎉 Du hast gewonnen!' : '😢 Game Over!',
+    message: gameWon ? 'Du hast 2048 erreicht!' : 'Keine Züge mehr möglich.',
+    score
+  });
 }
 
 function markDailyComplete(won) {
@@ -432,7 +435,6 @@ function undo() {
 
   if (roundFinished) {
     window.GameRoundSession.restart();
-    document.querySelector('.game-over-overlay')?.remove();
     roundFinished = false;
     newGameBtn.disabled = false;
     standardModeBtn.disabled = false;
@@ -486,31 +488,6 @@ function render(spawned = [], merged = []) {
       gameBoard.appendChild(tile);
     }
   }
-}
-
-function showGameOverOverlay(won) {
-  const overlay = document.createElement('div');
-  overlay.className = 'game-over-overlay';
-
-  const box = document.createElement('div');
-  box.className = 'game-over-box';
-
-  const heading = document.createElement('h2');
-  heading.textContent = won ? '🎉 Du hast gewonnen!' : '😢 Game Over!';
-
-  const message = document.createElement('p');
-  message.textContent = won ? 'Du hast 2048 erreicht!' : 'Keine Züge mehr möglich.';
-
-  const scoreMsg = document.createElement('p');
-  scoreMsg.innerHTML = `Dein Score: <span class="score-value">${score}</span>`;
-
-  box.appendChild(heading);
-  box.appendChild(message);
-  box.appendChild(scoreMsg);
-  overlay.appendChild(box);
-  document.body.appendChild(overlay);
-  saveProgress();
-  updateHud();
 }
 
 updateDailyPanel();

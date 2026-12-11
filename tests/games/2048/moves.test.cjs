@@ -76,7 +76,6 @@ test('undo of a finished round cancels the scheduled return', async () => {
   vm.runInContext(`
     mode = 'standard';
     grid = [[1024,1024,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
-    showGameOverOverlay = () => {};
   `, context);
   await vm.runInContext(`applyMove('left')`, context);
   assert.equal(evaluate('roundFinished'), true);
