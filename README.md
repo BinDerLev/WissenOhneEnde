@@ -8,6 +8,18 @@ Rufe [binderlev.github.io/WissenOhneEnde](https://binderlev.github.io/WissenOhne
 
 ## Schnellstart
 
+Für lokale Entwicklung ohne externe Abhängigkeiten:
+
+```sh
+npm start
+```
+
+Danach `http://localhost:8000/` öffnen.
+
+Die Tests werden mit `npm test` ausgeführt. Einzelne Suiten sind mit `npm run test:node` und `npm run test:python` verfügbar. Der lokale Audio-Review-Server startet mit `npm run audio-review`.
+
+### Nutzung
+
 1. Wähle **„Jetzt lernen“**.
 2. Suche Fach, Klassenstufe und Thema aus.
 3. Bearbeite alle acht Aufgaben einer Einheit, um eine Münze zu erhalten.

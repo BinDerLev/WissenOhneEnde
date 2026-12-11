@@ -1,0 +1,12 @@
+{
+  "name": "wissenohneende",
+  "private": true,
+  "description": "Statische LernLabor-/GameHub-Browseranwendung",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "npm run test:node && npm run test:python",
+    "test:node": "node --test tests/app/*.test.cjs tests/games/*/*.test.cjs tests/integration/*.test.cjs tests/scripts/*.test.cjs",
+    "test:python": "python3 -m unittest discover -s tests/scripts -p 'test_*.py'",
+    "audio-review": "node scripts/audio-review-server.cjs"
+  }
+}
