@@ -162,6 +162,7 @@ function renderLearnerDialog(view = "list") {
   };
   const switchingDuringPractice = LernLessonSession.isOpen(activeLesson) && isEinmaleins(activeLesson.topic);
   learnerDialogBody.innerHTML = `
+    <p class="learner-dialog-intro">Wähle ein Profil, damit Fortschritt und Übungsstand richtig gespeichert werden.</p>
     <ul class="learner-list">${learnerData.learners.map(item => {
       const active = item.id === profile.id;
       const name = escapeHtml(item.name);
@@ -169,7 +170,16 @@ function renderLearnerDialog(view = "list") {
       return `<li class="learner-list-item${active ? " is-active" : ""}">
         <span class="learner-avatar" aria-hidden="true">${initial}</span>
         <span class="learner-list-name">${name}${active ? "<small>Lernt gerade</small>" : ""}</span>
-        ${active ? '<span class="learner-current-check" aria-hidden="true">✓</span>' :
+        ${active ? `<span class="learner-current-check" aria-hidden="true">✓</span>
+          <button class="learner-edit-button" type="button" data-learner-action="rename" aria-label="Profil ${name} umbenennen" title="Profil umbenennen">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="m4 20 1.2-4.6L17.5 3.1a2 2 0 0 1 2.8 2.8L8 18.8 4 20Z" />
+              <path d="m5.2 15.4 3.4 3.4M16.1 4.5l3.4 3.4M4 20l4-.8" />
+            </svg>
+          </button>
+          <button class="learner-remove-button" type="button" data-learner-action="delete" aria-label="Profil ${name} löschen" title="Profil löschen">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16m-10 4v6m4-6v6M5 7l1 14h12l1-14M9 7V4h6v3" /></svg>
+          </button>` :
           `<button class="parent-button learner-switch-button" type="button" data-learner-action="switch"
             data-learner-id="${escapeHtml(item.id)}" aria-label="Zu ${name} wechseln">Wechseln</button>`}
       </li>`;
@@ -188,10 +198,7 @@ function renderLearnerDialog(view = "list") {
           <div><h4>Sitzt schon sicher</h4>${renderStats(["secure"], "Hier stehen Aufgaben, die du selbstständig richtig und zügig löst.")}</div>
         </div>` : '<p class="learner-empty-stat">Sobald du Einmaleins-Aufgaben beantwortest, siehst du hier deinen Übungsstand.</p>'}
     </section>
-    <div class="learner-profile-actions">
-      <button class="parent-button" type="button" data-learner-action="rename">Profil umbenennen</button>
-      <button class="learner-remove-link" type="button" data-learner-action="delete">Profil löschen</button>
-    </div>`;
+    `;
   if (learnerDialog.open) learnerDialogTitle.focus({ preventScroll: true });
 }
 
@@ -644,7 +651,7 @@ function renderLesson() {
 
   lessonView.innerHTML = `
     <div class="lesson-toolbar">
-      <button class="back-button" type="button" id="back-button" aria-label="Zur Themenübersicht"><span aria-hidden="true">←</span></button>
+      <button class="back-button" type="button" id="back-button" aria-label="Zur Themenübersicht"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12H4m0 0 7-7m-7 7 7 7" /></svg></button>
       <div class="lesson-progress">
         <p class="lesson-step">Aufgabe ${position + 1} von ${questions.length}</p>
         <div class="progress-track" id="progress-track" role="progressbar" aria-label="Gelöste Aufgaben" aria-valuemin="0" aria-valuemax="${questions.length}" aria-valuenow="${answered}">
@@ -667,11 +674,11 @@ function renderLesson() {
         <h2 id="exercise-question" tabindex="-1" class="question${question.note ? " question-with-note" : ""}"${question.note ? ' aria-describedby="question-note"' : ""}>${isEnglish ? renderEnglishText(question.text, question.english?.text, true, question) : escapeHtml(question.text)}${question.note ? '<sup class="question-note-marker" aria-hidden="true">*</sup>' : ""}</h2>
         ${question.note ? `<p class="question-note" id="question-note">* ${escapeHtml(question.note)}</p>` : ""}
         ${question.multiplicationKey ? `<p class="section-copy" id="multiplication-best-time" role="status">Bestzeit: ${formatMultiplicationBestTime(activeLearner().stats[question.multiplicationKey]?.bestMs)}</p>` : ""}
-        ${question.audioText || question.modelText ? `
+        ${question.audioText ? `
           <div class="english-audio">
-            <button class="secondary-button" type="button" id="english-audio-button">${question.audioText ? "▶ Hörtext abspielen" : "▶ Anhören und nachsprechen"}</button>
-            <p class="section-copy" id="audio-status" role="status">${question.audioText ? "" : "Deine Aussprache wird nicht automatisch bewertet."}</p>
-            ${question.audioText ? '<button class="hint-button" data-lesson-open="transcript" type="button">Hörtext mitlesen</button>' : ""}
+            <button class="secondary-button" type="button" id="english-audio-button">▶ Hörtext abspielen</button>
+            <p class="section-copy" id="audio-status" role="status"></p>
+            <button class="hint-button" data-lesson-open="transcript" type="button">Hörtext mitlesen</button>
           </div>
         ` : ""}
       </div>
@@ -726,7 +733,7 @@ function renderLesson() {
         ${isEnglish ? '<button class="hint-button" data-lesson-open="audio-report" type="button">Audio melden</button>' : ""}
       </div>
       <button class="secondary-button" id="lesson-return" type="button" hidden>← Zur Aufgabe</button>
-      <button class="primary-button" id="lesson-switch" type="button" hidden>Zur Antwort →</button>
+      ${isEnglish ? "" : '<button class="primary-button" id="lesson-switch" type="button" hidden>Zur Antwort →</button>'}
     </div>
   `;
 
@@ -743,8 +750,8 @@ function renderLesson() {
     document.querySelector('#audio-report-button').addEventListener('click', reportEnglishAudio);
     document.querySelector("#audio-report-panel").hidden = false;
   }
-  if (question.audioText || question.modelText) {
-    document.querySelector("#english-audio-button").addEventListener("click", () => speakEnglish(question.audioText || question.modelText));
+  if (question.audioText) {
+    document.querySelector("#english-audio-button").addEventListener("click", () => speakEnglish(question.audioText));
   }
   const answerForm = document.querySelector("#answer-form");
   if (answerForm) answerForm.addEventListener("submit", checkAnswer);
@@ -764,14 +771,14 @@ function renderLesson() {
   lessonView.querySelector("#multiplication-reveal")?.addEventListener("click", () => revealMultiplicationSolution(question));
   lessonView.querySelector("#multiplication-next")?.addEventListener("click", nextQuestion);
   document.querySelector("#lesson-return").addEventListener("click", () => showLessonPanel(activeLesson.taskPanel));
-  document.querySelector("#lesson-switch").addEventListener("click", () => {
+  lessonView.querySelector("#lesson-switch")?.addEventListener("click", () => {
     showLessonPanel(activeLesson.taskPanel === "answer" ? "prompt" : "answer");
   });
   document.querySelector("#report-button").addEventListener("click", event => reportExerciseError(event.currentTarget));
   activeLesson.multiplicationTimer = question.multiplicationKey && activeLesson.firstAttempts[position] === null
     ? LernMultiplication.createTimer()
     : null;
-  activeLesson.taskPanel = question.audioText || question.modelText ? "prompt" : "combined";
+  activeLesson.taskPanel = isEnglish ? "combined" : question.audioText || question.modelText ? "prompt" : "combined";
   showLessonPanel(activeLesson.taskPanel);
   fitLessonTask();
   window.scrollTo(0, 0);
@@ -788,14 +795,16 @@ function showLessonPanel(panel) {
     const name = element.dataset.lessonPanel;
     element.hidden = name !== panel && !(panel === "combined" && ["prompt", "answer"].includes(name));
   });
-  lessonView.querySelector(".answer-title").hidden = panel !== "answer";
+  lessonView.querySelector(".answer-title").hidden = panel !== "answer" && panel !== "combined";
   lessonView.querySelector("#exercise-tools").hidden = !isTask;
   lessonView.querySelector("#lesson-return").hidden = isTask || panel === "solution";
   const switchButton = lessonView.querySelector("#lesson-switch");
-  switchButton.hidden = !isTask || panel === "combined";
-  switchButton.textContent = panel === "answer" ? "← Aufgabe ansehen" : "Zur Antwort →";
+  if (switchButton) {
+    switchButton.hidden = !isTask || panel === "combined";
+    switchButton.textContent = panel === "answer" ? "← Aufgabe ansehen" : "Zur Antwort →";
+  }
   lessonView.querySelector("[data-lesson-panel]:not([hidden]) h2")?.focus({ preventScroll: true });
-  if (panel === "answer" || panel === "combined") {
+  if ((panel === "answer" || panel === "combined") && activeLesson.topic.subject !== "english") {
     (lessonView.querySelector('.written-result[data-place="0"]') || lessonView.querySelector("#answer-input"))?.focus({ preventScroll: true });
   }
 }
@@ -813,6 +822,7 @@ document.addEventListener("visibilitychange", updateMultiplicationTimer);
 
 function fitLessonTask(preferredPanel = "prompt") {
   if (lessonView.hidden || activeLesson?.visiblePanel !== "combined") return;
+  if (activeLesson.topic.subject === "english") return;
   // Leave the current input visible when a mobile keyboard resizes the viewport.
   if (document.activeElement?.id === "answer-input" || document.activeElement?.classList.contains("written-result")) return;
   if (lessonView.getBoundingClientRect().height > window.innerHeight + 1) {

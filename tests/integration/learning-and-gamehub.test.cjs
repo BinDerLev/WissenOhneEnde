@@ -1786,8 +1786,14 @@ test("English listening has a hidden transcript and an accessible fallback witho
   const { context, elements } = createLearningContext();
   vm.runInContext('progress.subject = "english"; progress.grade = 3; startTopicAt(englishCurriculum[3].findIndex(topic => topic.mode === "listening")); startPractice();', context);
   const html = vm.runInContext("lessonView.innerHTML", context);
+  assert.equal(vm.runInContext("activeLesson.visiblePanel", context), "combined");
+  assert.match(html, /data-lesson-panel="prompt"/);
+  assert.match(html, /data-lesson-panel="answer"/);
+  assert.doesNotMatch(html, /id="lesson-switch"/);
+  assert.equal(elements.get(".answer-title").hidden, false);
   assert.match(html, /<section class="lesson-extra" data-lesson-panel="transcript" hidden>/);
   assert.doesNotMatch(html, /data-lesson-panel="transcript"(?! hidden)/);
+  assert.match(html, /▶ Hörtext abspielen/);
   assert.match(html, /id="audio-status" role="status"/);
   elements.get("#english-audio-button").listeners.get("click")[0]();
   assert.match(elements.get("#audio-status").textContent, /nicht verfügbar/);
@@ -1795,6 +1801,18 @@ test("English listening has a hidden transcript and an accessible fallback witho
   assert.match(report, /Fach: Englisch/);
   assert.ok(report.includes(vm.runInContext("activeLesson.questions[0].audioText", context)));
   assert.match(report, /Lern-App\/english.js/);
+});
+
+test("English model texts do not show a listen-and-repeat button", () => {
+  const { context } = createLearningContext();
+  vm.runInContext('progress.subject = "english"; progress.grade = 4; startTopicAt(englishCurriculum[4].findIndex(topic => topic.mode === "reading")); startPractice();', context);
+  const html = vm.runInContext("lessonView.innerHTML", context);
+  assert.equal(vm.runInContext("activeLesson.visiblePanel", context), "combined");
+  assert.doesNotMatch(html, /id="lesson-switch"/);
+  assert.equal(vm.runInContext('lessonView.querySelector(".answer-title").hidden', context), false);
+  assert.doesNotMatch(html, /Anhören und nachsprechen/);
+  assert.doesNotMatch(html, /id="english-audio-button"/);
+  assert.doesNotMatch(html, /id="audio-status"/);
 });
 
 test("English audio uses recordings independently of the browser's installed voice", () => {

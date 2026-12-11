@@ -94,3 +94,7 @@ und beenden sich.
 Lade die Oberfläche immer über diese Adresse. Öffnest du die HTML-Datei direkt
 (`file://`) oder über einen fremden Port, erreicht Speichern und Importieren die
 Katalog-API nicht; der Builder meldet dann „Builder-Server nicht erreichbar“.
+
+`Lern-App/custom-exercises.js` enthält gepflegte eigene Themen, darunter „Nomen“
+(Deutsch, Klasse 1). Diese Themen sind echte Inhalte und werden nicht als
+Testdaten überschrieben oder gelöscht.
