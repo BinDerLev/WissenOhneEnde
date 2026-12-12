@@ -6,6 +6,7 @@ const test = require('node:test');
 function loadSnake() {
   const elements = new Map();
   const finishedRounds = [];
+  const drawingCalls = [];
   function element(id = '') {
     const classes = new Set();
     return {
@@ -27,8 +28,10 @@ function loadSnake() {
         if (property === 'createLinearGradient' || property === 'createRadialGradient') {
           return () => ({ addColorStop() {} });
         }
-        return () => {};
-      }
+        if (property in target) return target[property];
+        return (...args) => drawingCalls.push({ method: property, args });
+      },
+      set(target, property, value) { target[property] = value; return true; }
     })
   });
   const document = {
@@ -48,7 +51,7 @@ function loadSnake() {
     Math,
   });
   vm.runInContext(fs.readFileSync(`${__dirname}/../../../games/snake/script.js`, 'utf8'), context);
-  return { run: code => vm.runInContext(code, context), finishedRounds, element: get };
+  return { run: code => vm.runInContext(code, context), finishedRounds, element: get, drawingCalls };
 }
 
 test('daily obstacle layouts are deterministic and exclude the starting area', () => {
@@ -88,4 +91,29 @@ test('game over uses the shared 2048-style overlay and passes the score', () => 
     message: 'Deine Schlange ist zusammengestoßen.',
     score: 50
   }]]);
+});
+
+test('snake drawing uses a continuous curved body and directional eyes', () => {
+  const snake = loadSnake();
+  snake.drawingCalls.length = 0;
+  snake.run(`snake = [{x: 4, y: 4}, {x: 3, y: 4}, {x: 3, y: 3}]; prevSnake = snake.map(segment => ({...segment})); direction = {x: 1, y: 0}; drawSnake()`);
+  const methods = snake.drawingCalls.map(call => call.method);
+  assert.ok(methods.includes('quadraticCurveTo'));
+  assert.ok(methods.includes('stroke'));
+  assert.ok(!methods.includes('roundRect'));
+  assert.equal(methods.filter(method => method === 'arc').length, 5);
+});
+
+test('snake head interpolates smoothly between grid positions', () => {
+  const snake = loadSnake();
+  snake.drawingCalls.length = 0;
+  snake.run(`snake = [{x: 5, y: 4}, {x: 4, y: 4}, {x: 3, y: 4}]; prevSnake = [{x: 4, y: 4}, {x: 3, y: 4}, {x: 2, y: 4}]; direction = {x: 1, y: 0}; drawSnake(0.25)`);
+  const firstHead = snake.drawingCalls.find(call => call.method === 'arc').args;
+
+  snake.drawingCalls.length = 0;
+  snake.run(`drawSnake(0.75)`);
+  const laterHead = snake.drawingCalls.find(call => call.method === 'arc').args;
+
+  assert.notDeepEqual(laterHead, firstHead);
+  assert.equal(laterHead[0] - firstHead[0], 10);
 });

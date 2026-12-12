@@ -25,7 +25,7 @@ let rafId = null;
 let lastFrameTime = 0;
 let accumulator = 0;
 let moveInterval = currentSpeed;
-let prevSnake = snake.map(s => ({ ...s }));
+let prevSnake = snake.map(segment => ({ ...segment }));
 let challengeMode = false;
 let challengeDate = null;
 let challengeConfig = null;
@@ -284,7 +284,7 @@ function resetGame() {
     hideRecordBanner();
     if (challengeMode && challengeDate) challengeConfig = createDailyConfig(challengeDate);
     generateFood();
-    prevSnake = snake.map(s => ({ ...s }));
+    prevSnake = snake.map(segment => ({ ...segment }));
     updateDailyStatus();
     draw();
 }
@@ -304,7 +304,7 @@ function updateLevel() {
 function performTick() {
     if (gamePaused || !gameRunning) return;
 
-    prevSnake = snake.map(s => ({ ...s }));
+    prevSnake = snake.map(segment => ({ ...segment }));
     direction = nextDirection;
 
     const head = { x: snake[0].x + direction.x, y: snake[0].y + direction.y };
@@ -333,10 +333,9 @@ function performTick() {
         if (challengeMode) dailyFoodsEaten += 1;
         generateFood();
         updateLevel();
-
         if (snake.length > prevSnake.length) {
             const lastPrev = prevSnake[prevSnake.length - 1] || { ...snake[snake.length - 1] };
-            prevSnake = prevSnake.concat(Array(snake.length - prevSnake.length).fill({ ...lastPrev }));
+            prevSnake.push({ ...lastPrev });
         }
     } else {
         snake.pop();
@@ -453,37 +452,79 @@ function drawFood() {
 }
 
 function drawSnake(interpolation = 0) {
-    if (!prevSnake || prevSnake.length === 0) prevSnake = snake.map(s => ({ ...s }));
-
+    const progress = Math.max(0, Math.min(1, interpolation));
     if (prevSnake.length < snake.length) {
         const lastPrev = prevSnake[prevSnake.length - 1] || { ...snake[snake.length - 1] };
-        prevSnake = prevSnake.concat(Array(snake.length - prevSnake.length).fill({ ...lastPrev }));
+        prevSnake.push({ ...lastPrev });
     } else if (prevSnake.length > snake.length) {
         prevSnake = prevSnake.slice(0, snake.length);
     }
 
-    const lerp = (a, b, t) => a + (b - a) * t;
+    const positions = snake.map((segment, index) => {
+        const previous = prevSnake[index] || segment;
+        return {
+            x: (previous.x + (segment.x - previous.x) * progress + 0.5) * GRID_SIZE,
+            y: (previous.y + (segment.y - previous.y) * progress + 0.5) * GRID_SIZE
+        };
+    });
 
-    snake.forEach((segment, index) => {
-        const prev = prevSnake[index] || prevSnake[prevSnake.length - 1];
-        const curr = segment;
+    const headPosition = positions[0];
+    if (positions.length > 1) {
+        const tailToHead = positions.slice().reverse();
+        ctx.beginPath();
+        ctx.moveTo(tailToHead[0].x, tailToHead[0].y);
 
-        const interpX = lerp(prev.x, curr.x, interpolation);
-        const interpY = lerp(prev.y, curr.y, interpolation);
+        for (let index = 1; index < tailToHead.length - 1; index += 1) {
+            const previous = tailToHead[index - 1];
+            const corner = tailToHead[index];
+            const next = tailToHead[index + 1];
+            const incomingLength = Math.hypot(corner.x - previous.x, corner.y - previous.y);
+            const outgoingLength = Math.hypot(next.x - corner.x, next.y - corner.y);
+            const radius = Math.min(7, incomingLength / 2, outgoingLength / 2);
+            const incoming = {
+                x: corner.x + (previous.x - corner.x) / (incomingLength || 1) * radius,
+                y: corner.y + (previous.y - corner.y) / (incomingLength || 1) * radius
+            };
+            const outgoing = {
+                x: corner.x + (next.x - corner.x) / (outgoingLength || 1) * radius,
+                y: corner.y + (next.y - corner.y) / (outgoingLength || 1) * radius
+            };
 
-        const x = interpX * GRID_SIZE + 1;
-        const y = interpY * GRID_SIZE + 1;
-
-        if (index === 0) {
-            ctx.fillStyle = '#1f2a2f';
-            ctx.fillRect(x, y, GRID_SIZE - 2, GRID_SIZE - 2);
-            ctx.fillStyle = '#fff';
-            ctx.fillRect(x + 4, y + 5, 3, 3);
-            ctx.fillRect(x + GRID_SIZE - 9, y + 5, 3, 3);
-        } else {
-            ctx.fillStyle = index % 2 === 0 ? '#5a7d8a' : '#9aaab1';
-            ctx.fillRect(x, y, GRID_SIZE - 2, GRID_SIZE - 2);
+            ctx.lineTo(incoming.x, incoming.y);
+            ctx.quadraticCurveTo(corner.x, corner.y, outgoing.x, outgoing.y);
         }
+
+        ctx.lineTo(headPosition.x, headPosition.y);
+        ctx.strokeStyle = '#50c39b';
+        ctx.lineWidth = 16;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+    }
+
+    ctx.beginPath();
+    ctx.arc(headPosition.x, headPosition.y, 9, 0, Math.PI * 2);
+    ctx.fillStyle = '#2c9b7c';
+    ctx.fill();
+    ctx.strokeStyle = '#a4edc7';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const forward = direction;
+    const side = { x: -forward.y, y: forward.x };
+    [-1, 1].forEach((eyeSide) => {
+        const eyeX = headPosition.x + forward.x * 2.5 + side.x * eyeSide * 4.1;
+        const eyeY = headPosition.y + forward.y * 2.5 + side.y * eyeSide * 4.1;
+
+        ctx.beginPath();
+        ctx.arc(eyeX, eyeY, 2.8, 0, Math.PI * 2);
+        ctx.fillStyle = '#f6fff8';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(eyeX + forward.x * 0.9, eyeY + forward.y * 0.9, 1.35, 0, Math.PI * 2);
+        ctx.fillStyle = '#153f37';
+        ctx.fill();
     });
 }
 
