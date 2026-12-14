@@ -54,6 +54,26 @@ const multiplicationBestTimeFormat = new Intl.NumberFormat("de-DE", { maximumFra
 const multiplicationAverageTimeFormat = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const learnerData = loadLearners();
 
+function normalizeProfileProgress(saved) {
+  const source = saved && typeof saved === "object" ? saved : {};
+  const sessions = Array.isArray(source.sessions) ? source.sessions : [];
+  return {
+    grade: Number.isInteger(source.grade) && source.grade >= 1 && source.grade <= 6 ? source.grade : 1,
+    subject: source.subject === "english" ? "english" : source.subject === "german" ? "german" : "math",
+    completed: Number.isInteger(source.completed) && source.completed >= 0 ? source.completed : 0,
+    points: Number.isSafeInteger(source.points) && source.points >= 0 ? source.points : 0,
+    topics: LernTopics.migrateProgress(source.topics && typeof source.topics === "object" ? source.topics : {}),
+    sessions: sessions.filter((session) =>
+      session && ["math", "german", "english"].includes(session.subject) &&
+      Number.isInteger(session.grade) && session.grade >= 1 && session.grade <= 10 &&
+      typeof session.topicTitle === "string" &&
+      Number.isInteger(session.correct) && session.correct >= 0 &&
+      Number.isInteger(session.total) && session.total > 0 && session.correct <= session.total &&
+      typeof session.completedAt === "string" && Number.isFinite(Date.parse(session.completedAt))
+    )
+  };
+}
+
 function loadLearners() {
   try {
     const data = JSON.parse(localStorage.getItem(learnerStorageKey) || "null");
@@ -62,11 +82,15 @@ function loadLearners() {
       for (const profile of data.learners) {
         if (profile.id === "learner-default" && profile.name === "Lerner 1") profile.name = "Mein Profil";
         LernMultiplication.normalizeProfile(profile);
+        profile.progress = normalizeProfileProgress(profile.progress);
+        profile.coinsEarned = Number.isSafeInteger(profile.coinsEarned) && profile.coinsEarned >= 0 ? profile.coinsEarned : 0;
+        profile.coins = Number.isSafeInteger(profile.coins) && profile.coins >= 0 ? profile.coins : 0;
       }
       if (data.learners.length) return data;
     }
   } catch (error) { console.warn("Die Lernprofile konnten nicht geladen werden.", error); }
-  return { activeId: "learner-default", learners: [{ id: "learner-default", name: "Mein Profil", stats: {} }] };
+  const profile = { id: "learner-default", name: "Mein Profil", stats: {}, progress: normalizeProfileProgress(), coinsEarned: 0, coins: 0, progressMigratedV1: true, coinsMigratedV1: true };
+  return { activeId: profile.id, learners: [profile] };
 }
 
 function activeLearner() { return learnerData.learners.find(item => item.id === learnerData.activeId) || learnerData.learners[0]; }
@@ -104,9 +128,16 @@ function selectMultiplicationQuestions(count, previousRound = new Set(), prefix 
 
 function saveActiveProfile(id) {
   learnerData.activeId = id;
+  progress = activeLearner().progress;
+  LernCoins.writeBalance(activeLearner().coins || 0);
   saveLearners();
+  persistProgress();
   if (activeLesson && isEinmaleins(activeLesson.topic) &&
-      LernLessonSession.switchProfile(activeLesson, selectMultiplicationQuestions)) renderLesson();
+      LernLessonSession.switchProfile(activeLesson, selectMultiplicationQuestions)) {
+    renderLesson();
+  } else if (!activeLesson) {
+    renderDashboard();
+  }
 }
 function renderLearnerDialog(view = "list") {
   learnerDialog.scrollTop = 0;
@@ -140,13 +171,22 @@ function renderLearnerDialog(view = "list") {
   if (view === "delete") {
     learnerDialogBody.innerHTML = `
       <div class="learner-delete-confirm">
-        <p>Das Profil <strong>${escapeHtml(profile.name)}</strong> und seine Einmaleins-Statistik werden gelöscht.</p>
+        <p>Das Profil <strong>${escapeHtml(profile.name)}</strong> sowie sein Fortschritt und seine Einmaleins-Statistik werden unwiderruflich gelöscht.</p>
+        <label for="learner-delete-name">Tippe zur Bestätigung den Namen ein:</label>
+        <input id="learner-delete-name" class="learner-delete-name" autocomplete="off"
+          placeholder="${escapeHtml(profile.name)}" aria-describedby="learner-delete-error">
+        <p class="learner-dialog-error" id="learner-delete-error" role="alert"></p>
         <div class="learner-dialog-actions">
           <button class="parent-button" type="button" data-learner-action="list">Abbrechen</button>
-          <button class="learner-delete-button" type="button" data-learner-action="confirm-delete">Profil löschen</button>
+          <button class="learner-delete-button" type="button" data-learner-action="confirm-delete" disabled>Profil löschen</button>
         </div>
       </div>`;
-    learnerDialogBody.querySelector('[data-learner-action="list"]').focus();
+    const deleteInput = learnerDialogBody.querySelector("#learner-delete-name");
+    const deleteButton = learnerDialogBody.querySelector('[data-learner-action="confirm-delete"]');
+    deleteInput.addEventListener("input", () => {
+      deleteButton.disabled = deleteInput.value.trim() !== profile.name;
+    });
+    deleteInput.focus();
     return;
   }
 
@@ -167,10 +207,12 @@ function renderLearnerDialog(view = "list") {
       const active = item.id === profile.id;
       const name = escapeHtml(item.name);
       const initial = escapeHtml(Array.from(item.name.trim())[0]?.toLocaleUpperCase("de-DE") || "?");
+      const profileProgress = normalizeProfileProgress(item.progress);
+      const profileSummary = `${profileProgress.completed} ${profileProgress.completed === 1 ? "Einheit" : "Einheiten"} · ${profileProgress.points} ${profileProgress.points === 1 ? "Punkt" : "Punkte"} · ${item.coins || 0} Münzen`;
       return `<li class="learner-list-item${active ? " is-active" : ""}">
-        <span class="learner-avatar" aria-hidden="true">${initial}</span>
-        <span class="learner-list-name">${name}${active ? "<small>Lernt gerade</small>" : ""}</span>
-        ${active ? `<span class="learner-current-check" aria-hidden="true">✓</span>
+        ${active ? `<span class="learner-avatar" aria-hidden="true">${initial}</span>
+        <span class="learner-list-name">${name}<small>Lernt gerade</small><em>${profileSummary}</em></span>
+        <span class="learner-current-check" aria-hidden="true">✓</span>
           <button class="learner-edit-button" type="button" data-learner-action="rename" aria-label="Profil ${name} umbenennen" title="Profil umbenennen">
             <svg aria-hidden="true" viewBox="0 0 24 24">
               <path d="m4 20 1.2-4.6L17.5 3.1a2 2 0 0 1 2.8 2.8L8 18.8 4 20Z" />
@@ -180,8 +222,12 @@ function renderLearnerDialog(view = "list") {
           <button class="learner-remove-button" type="button" data-learner-action="delete" aria-label="Profil ${name} löschen" title="Profil löschen">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16m-10 4v6m4-6v6M5 7l1 14h12l1-14M9 7V4h6v3" /></svg>
           </button>` :
-          `<button class="parent-button learner-switch-button" type="button" data-learner-action="switch"
-            data-learner-id="${escapeHtml(item.id)}" aria-label="Zu ${name} wechseln">Wechseln</button>`}
+          `<button class="learner-profile-select" type="button" data-learner-action="switch"
+            data-learner-id="${escapeHtml(item.id)}" aria-label="Zu Profil ${name} wechseln">
+            <span class="learner-avatar" aria-hidden="true">${initial}</span>
+            <span class="learner-list-name">${name}<em>${profileSummary}</em></span>
+            <span class="learner-switch-label" aria-hidden="true">Wechseln</span>
+          </button>`}
       </li>`;
     }).join("")}</ul>
     ${switchingDuringPractice ? '<p class="learner-dialog-note">Beim Wechsel passen sich die noch unbeantworteten Aufgaben an das gewählte Profil an.</p>' : ""}
@@ -267,23 +313,28 @@ if (!saved || typeof saved !== "object") {
   saved = {};
 }
 
-const savedSessions = Array.isArray(saved.sessions) ? saved.sessions : [];
-const progress = {
-  // Saved progress outside the supported grade range falls back to grade 1.
-  grade: Number.isInteger(saved.grade) && saved.grade >= 1 && saved.grade <= 6 ? saved.grade : 1,
-  subject: saved.subject === "english" && Number.isInteger(saved.grade) && saved.grade >= 3 && saved.grade <= 6 ? "english" : saved.subject === "german" ? "german" : "math",
-  completed: Number.isInteger(saved.completed) && saved.completed >= 0 ? saved.completed : 0,
-  points: Number.isSafeInteger(saved.points) && saved.points >= 0 ? saved.points : 0,
-  topics: LernTopics.migrateProgress(saved.topics && typeof saved.topics === "object" ? saved.topics : {}),
-  sessions: savedSessions.filter((session) =>
-    session && ["math", "german", "english"].includes(session.subject) &&
-    Number.isInteger(session.grade) && session.grade >= 1 && session.grade <= 10 &&
-    typeof session.topicTitle === "string" &&
-    Number.isInteger(session.correct) && session.correct >= 0 &&
-    Number.isInteger(session.total) && session.total > 0 && session.correct <= session.total &&
-    typeof session.completedAt === "string" && Number.isFinite(Date.parse(session.completedAt))
-  )
-};
+const legacyProgress = normalizeProfileProgress(saved);
+if (legacyProgress.subject === "english" && !(Number.isInteger(saved.grade) && saved.grade >= 3 && saved.grade <= 6)) {
+  legacyProgress.subject = "math";
+}
+const migrationProfile = learnerData.learners.find(item => item.id === "learner-default") || learnerData.learners[0];
+let migrationChanged = false;
+if (migrationProfile && !migrationProfile.progressMigratedV1) {
+  migrationProfile.progress = legacyProgress;
+  migrationProfile.progressMigratedV1 = true;
+  migrationChanged = true;
+}
+if (migrationProfile && !migrationProfile.coinsMigratedV1) {
+  const legacyCoins = LernCoins.readBalance();
+  if (legacyCoins !== null) {
+    migrationProfile.coins = legacyCoins;
+    migrationProfile.coinsEarned = legacyCoins;
+  }
+  migrationProfile.coinsMigratedV1 = true;
+  migrationChanged = true;
+}
+if (migrationChanged) saveLearners();
+let progress = activeLearner().progress;
 
 let activeLesson = null;
 
@@ -298,11 +349,17 @@ function rememberQuestions(topic, questions) {
 // Gewöhnliche Lernpunkte und Einstellungen werden unabhängig von
 // Münzbuchungen gespeichert. Münzen bucht nur das gemeinsame Münzmodul.
 function persistProgress() {
+  const profile = activeLearner();
+  profile.progress = progress;
+  profile.progressMigratedV1 = true;
   let progressSaved = true;
   try {
     localStorage.setItem("mathekompass-progress", JSON.stringify(progress));
   } catch (error) {
     progressSaved = false;
+  }
+  saveLearners();
+  if (!progressSaved) {
     reportStorageFailure("Dein Lernfortschritt konnte nicht gespeichert werden. Deine Änderungen sind möglicherweise nur vorübergehend.");
   }
   return progressSaved;
@@ -1115,6 +1172,9 @@ function completeLesson(lesson) {
   // Gutschrift erscheint nur bei erfolgreicher Buchung.
   const award = LernCoins.awardCoin();
   if (award.ok) {
+    profile.coinsEarned = (profile.coinsEarned || 0) + 1;
+    profile.coins = (profile.coins || 0) + 1;
+    saveLearners();
     if (coinCount) coinCount.textContent = String(award.balance);
   } else {
     reportStorageFailure("Die Münze für diese Einheit konnte nicht gespeichert werden. Sie ist möglicherweise nicht verfügbar.");
@@ -1222,9 +1282,15 @@ learnerDialog?.addEventListener("click", event => {
     saveActiveProfile(button.dataset.learnerId);
     renderLearnerDialog();
   } else if (action === "confirm-delete") {
+    const deleteInput = learnerDialogBody.querySelector("#learner-delete-name");
+    if (!deleteInput || deleteInput.value.trim() !== activeLearner().name) {
+      const error = learnerDialogBody.querySelector("#learner-delete-error");
+      if (error) error.textContent = "Der Name stimmt nicht mit dem Profil überein.";
+      return;
+    }
     learnerData.learners = learnerData.learners.filter(item => item.id !== activeLearner().id);
     if (!learnerData.learners.length) {
-      learnerData.learners.push({ id: "learner-default", name: "Mein Profil", stats: {} });
+      learnerData.learners.push({ id: "learner-default", name: "Mein Profil", stats: {}, progress: normalizeProfileProgress(), coinsEarned: 0, coins: 0, progressMigratedV1: true, coinsMigratedV1: true });
     }
     saveActiveProfile(learnerData.learners[0].id);
     renderLearnerDialog();
@@ -1257,7 +1323,7 @@ learnerDialog?.addEventListener("submit", event => {
     saveLearners();
   } else {
     const id = `learner-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-    learnerData.learners.push({ id, name, stats: {} });
+    learnerData.learners.push({ id, name, stats: {}, progress: normalizeProfileProgress(), coinsEarned: 0, coins: 0, progressMigratedV1: true, coinsMigratedV1: true });
     saveActiveProfile(id);
   }
   renderLearnerDialog();
@@ -1269,7 +1335,13 @@ function getCoinBalance() {
   // Der Stand ist unbekannt, wenn der maßgebliche Schlüssel nicht lesbar ist;
   // dann zeigt die Ansicht keinen Ersatzwert an.
   const balance = LernCoins.readBalance();
-  if (balance !== null) return balance;
+  if (balance !== null) {
+    if (activeLearner().coins !== balance) {
+      activeLearner().coins = balance;
+      saveLearners();
+    }
+    return balance;
+  }
   if (coinCount) {
     coinCount.textContent = "—";
   }

@@ -105,6 +105,17 @@ body {
     color: var(--text);
 }
 
+.nav-actions {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+}
+
+.nav-learning-button {
+   gap: 8px;
+   white-space: nowrap;
+}
+
 .hamburger {
     display: none;
     flex-direction: column;
@@ -719,6 +730,11 @@ body {
         width: 100%;
     }
 
+    .nav-actions {
+        gap: 8px;
+    }
+
+
     .hero {
         grid-template-columns: 1fr;
         gap: 26px;
@@ -765,6 +781,10 @@ body {
     .nav-logo {
         font-size: 1.1rem;
         letter-spacing: 0.08em;
+    }
+
+    .nav-learning-label {
+        display: none;
     }
 
     .hero-title {
